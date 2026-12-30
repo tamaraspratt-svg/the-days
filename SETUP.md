@@ -4,8 +4,8 @@ You don't need to write any code. Claude can walk you through each step.
 
 ## 1. Put it on Cloudflare
 1. In Cloudflare, open **R2** and turn it on. It asks for a card. The first 10 GB a month are free.
-2. Open **Workers & Pages**, choose **Create**, then **Import a repository**, and pick `the-days`.
-3. Leave the settings as they are and press **Deploy**. It makes the database and photo storage for you.
+2. Open **Workers & Pages**, choose **Create application**, then **Get started** beside **Import a repository**, and pick `the-days`.
+3. Leave the settings as they are and press **Save and Deploy**. It makes the database and photo storage for you.
 4. You'll get a test address ending in `workers.dev`. Open it.
 
 ## 2. Add the settings
