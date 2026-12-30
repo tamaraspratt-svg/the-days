@@ -2,6 +2,9 @@
 // No outside packages. Every secret lives in Cloudflare, never in this code.
 import { apply, isO } from './shared.js';
 
+/* everything meant for us lands here, unless HELP_TO says otherwise */
+const help = env => env.HELP_TO || 'hello@withlovethedays.com', cad = c => `$${(c / 100).toFixed(2)}`;
+const tell = (env, subject, text, reply) => send(env, { to: help(env), subject, text, reply, html: letter(textH(text)) }).catch(() => false);
 const PKG = { page: ['Their Page', 8900, 1], day: ['The Day', 24900, 2], story: ['The Whole Story', 44900, 3] };
 const rank = p => PKG[p]?.[2] || 0;
 const DAY = 864e5, now = () => Date.now();
@@ -137,9 +140,12 @@ async function stripe(env, path, form) {
 async function settle(env, cs) { // safe to run twice
   if (cs?.payment_status != 'paid' || cs.metadata?.app != 'thedays') return false;
   const { day, pkg } = cs.metadata, d = await one(env, 'SELECT * FROM days WHERE id=?', day); if (!d || !PKG[pkg]) return false;
-  await run(env, 'INSERT OR IGNORE INTO orders VALUES(?,?,?,?,?,?,?)', cs.id, day, pkg, cs.amount_total || 0, cs.payment_intent || '', 'paid', now());
+  const fresh = (await run(env, 'INSERT OR IGNORE INTO orders VALUES(?,?,?,?,?,?,?)', cs.id, day, pkg, cs.amount_total || 0, cs.payment_intent || '', 'paid', now())).meta?.changes;
   if (rank(pkg) > rank(d.pkg)) await run(env, 'UPDATE days SET pkg=? WHERE id=?', pkg, day);
-  await goLive(env, d); return true;
+  await goLive(env, d);
+  if (fresh) { const s = JSON.parse(d.data), o = await one(env, 'SELECT email FROM users WHERE id=?', d.uid), l = await one(env, 'SELECT slug FROM days WHERE id=?', day), who = str(s.a?.name || s.a?.known, 90) || 'no name yet', mail = o?.email || cs.customer_details?.email || '';
+    await tell(env, `New purchase: ${PKG[pkg][0]}, ${cad(cs.amount_total || 0)}`, `${PKG[pkg][0]}, ${cad(cs.amount_total || 0)} CAD${d.pkg ? `\nMoved up from ${PKG[d.pkg][0]}` : ''}\n\nFor: ${who}\nBought by: ${str(s.me, 60) || 'no name'}, ${mail || 'no email'}\nThe day: ${s.a?.date || 'not set'}\nTheir page: ${env.SITE || ''}/${l?.slug || ''}\nStripe: ${cs.payment_intent || cs.id}\n\nReply to this email to write to them.`, isMail(mail) ? mail : undefined); }
+  return true;
 }
 async function hook(env, r) {
   if (!env.STRIPE_WEBHOOK) return J({ off: 1 }, 503);
@@ -149,7 +155,7 @@ async function hook(env, r) {
   if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(e.type)) await settle(env, o);
   if (e.type == 'charge.refunded' && o.refunded) {
     const x = await one(env, 'SELECT * FROM orders WHERE pi=?', o.payment_intent || '-');
-    if (x) { await run(env, 'UPDATE orders SET status=? WHERE id=?', 'refunded', x.id); const L = await all(env, 'SELECT pkg FROM orders WHERE day=? AND status=?', x.day, 'paid'), best = L.map(y => y.pkg).sort((a, b) => rank(b) - rank(a))[0] || ''; await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, x.day); }
+    if (x) { if (x.status != 'refunded') await tell(env, `Refunded: ${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)}`, `${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)} CAD was refunded in full.\n\nStripe: ${x.pi}\n\nWhat came with it is closed now.`); await run(env, 'UPDATE orders SET status=? WHERE id=?', 'refunded', x.id); const L = await all(env, 'SELECT pkg FROM orders WHERE day=? AND status=?', x.day, 'paid'), best = L.map(y => y.pkg).sort((a, b) => rank(b) - rank(a))[0] || ''; await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, x.day); }
   }
   return J({ ok: 1 });
 }
@@ -279,7 +285,7 @@ async function api(env, r, path) {
       const b = await body(r, 3e3), n = str(b.name, 80), a = str(b.addr, 300); if (!a) stop(400, 'Add your address first.');
       const s = JSON.parse(d.data), dy = /^\d{4}-\d\d-\d\d$/.test(s.a?.date || '') ? new Date(s.a.date + 'T12:00:00Z') : new Date(), on1 = new Date(Math.max(+dy, Date.now()) + 21 * 864e5).toISOString().slice(0, 10);
       const t = `Please mail a sympathy card around ${on1}.\n\n${n}\n${a}\n\nThey lost: ${str(s.a?.name, 80) || 'no name yet'}\nThe day: ${s.a?.date || 'not set'}\n\nDelete this email once the card is in the mail.`;
-      if (!env.HELP_TO || !await send(env, { to: env.HELP_TO, subject: `Mail a card around ${on1}`, text: t, html: letter(textH(t)) })) stop(503, 'We couldn’t save that just now. Please try again later.');
+      if (!help(env) || !await send(env, { to: help(env), subject: `Mail a card around ${on1}`, text: t, html: letter(textH(t)) })) stop(503, 'We couldn’t save that just now. Please try again later.');
       return J({ ok: 1 });
     }
     if (P[2] == 'paid' && m == 'POST') { const c = str((await body(r, 2e3)).cs, 120); if (!/^cs_\w+$/.test(c) || !on.pay) stop(400, 'Something was missing.'); const cs = await stripe(env, 'checkout/sessions/' + c); if (cs.metadata?.day == d.id) await settle(env, cs); return J(out(await one(env, 'SELECT * FROM days WHERE id=?', d.id))); }
@@ -296,7 +302,7 @@ async function api(env, r, path) {
   if (path == '/api/ask' && m == 'POST') {
     await limit(env, 'as' + ip, 8, 60); const b = await body(r, 1e4), t = str(b.text, 1500), c = str(b.contact, 120); if (!t || !c) stop(400, 'Add a few words, and how to reach you.');
     await run(env, 'INSERT INTO msgs VALUES(?,?,?,?,?)', newId(), u?.id || '', c, t, now());
-    const sent = env.HELP_TO && await send(env, { to: env.HELP_TO, reply: isMail(c) ? c : undefined, subject: 'Someone needs help: ' + t.slice(0, 60), text: `${t}\n\nReach them at: ${c}\nAccount: ${u?.email || 'not signed in'}\nPage: ${str(b.page, 80)}`, html: letter(textH(`${t}\n\nReach them at: ${c}\nAccount: ${u?.email || 'not signed in'}\nPage: ${str(b.page, 80)}`)) });
+    const nm = str(b.name, 80), k = str(b.topic, 60) || 'A message', sent = await tell(env, `${k}: ${nm || c}`, `${t}\n\nFrom: ${nm || 'no name'}, ${c}\nAbout: ${k}\nAccount: ${u?.email || 'not signed in'}\nPage: ${str(b.page, 80)}\n\nReply to this email to write to them.`, isMail(c) ? c : undefined);
     return J({ ok: 1, sent: !!sent });
   }
   /* the public page */
@@ -313,7 +319,7 @@ async function api(env, r, path) {
       else if (b.kind == 'rs') o = { n, c: Math.max(1, Math.min(20, +b.c || 1)) }; else stop(400, 'Something was missing.');
       await run(env, 'INSERT INTO guest VALUES(?,?,?,?,?)', newId(), d.id, b.kind, JSON.stringify(o), now()); return J({ ok: 1 });
     }
-    if (P[2] == 'report' && m == 'POST') { const t = str((await body(r, 5e3)).text, 1000); await run(env, 'INSERT INTO msgs VALUES(?,?,?,?,?)', newId(), '', 'report', `${d.slug}: ${t}`, now()); if (env.HELP_TO) await send(env, { to: env.HELP_TO, subject: `A page was reported: ${d.slug}`, text: t, html: letter(textH(`${S}/${d.slug}\n\n${t}`)) }); return J({ ok: 1 }); }
+    if (P[2] == 'report' && m == 'POST') { const t = str((await body(r, 5e3)).text, 1000); await run(env, 'INSERT INTO msgs VALUES(?,?,?,?,?)', newId(), '', 'report', `${d.slug}: ${t}`, now()); if (help(env)) await send(env, { to: help(env), subject: `A page was reported: ${d.slug}`, text: t, html: letter(textH(`${S}/${d.slug}\n\n${t}`)) }); return J({ ok: 1 }); }
   }
   /* a family member's own link */
   if (P[0] == 'j' && P[1]) {

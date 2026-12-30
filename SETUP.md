@@ -15,7 +15,7 @@ In the project, open **Settings**, then **Variables and Secrets**. Add these one
 | --- | --- | --- |
 | `SITE` | Your address, like `https://withlovethedays.com` | You |
 | `FROM` | `The Days <hello@withlovethedays.com>` | You |
-| `HELP_TO` | The inbox where help messages go | You |
+| `HELP_TO` | Not needed. Purchases, refunds, questions and reports all go to hello@withlovethedays.com. Set this only to send them somewhere else | You |
 | `ADDRESS` | Your business mailing address, for the bottom of emails | You |
 | `RESEND_KEY` (secret) | Sends the email | Resend, API Keys |
 | `STRIPE_KEY` (secret) | Takes payments. Use the test key first (`sk_test_`) | Stripe, Developers, API keys |
@@ -34,7 +34,8 @@ Copy its signing secret into `STRIPE_WEBHOOK`.
 ## 4. Connect the domain and email
 - In the project, **Settings**, **Domains & Routes**, add `withlovethedays.com`, `www.withlovethedays.com` and `withlovethedays.ca`. The last two send people to the first.
 - In Resend, add the domain and let it put its records into Cloudflare.
-- In Cloudflare, **Email Routing** can forward `hello@withlovethedays.com` to your own inbox.
+- `hello@withlovethedays.com` is a Google Workspace inbox. Don’t turn on Cloudflare Email Routing. It would take the mail away from Google.
+- In Stripe, open **Settings**, **Customer emails**, and turn on receipts for successful payments and refunds.
 
 ## 5. Before real families use it
 - [ ] Buy each package once with Stripe's test card, then refund one.
