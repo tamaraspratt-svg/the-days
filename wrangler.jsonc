@@ -1,0 +1,11 @@
+{
+  "name": "the-days",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/*", "!/img/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "the-days" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "the-days-photos" }],
+  "keep_vars": true,
+  "triggers": { "crons": ["0 13 * * *", "0 1 * * *"] },
+  "observability": { "enabled": true }
+}

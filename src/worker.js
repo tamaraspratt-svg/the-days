@@ -1,0 +1,364 @@
+// The Days. One small server: accounts, saving, photos, family links, payments, letters and the help desk.
+// No outside packages. Every secret lives in Cloudflare, never in this code.
+import { apply, isO } from './shared.js';
+
+const PKG = { page: ['Their Page', 8900, 1], day: ['The Day', 24900, 2], story: ['The Whole Story', 44900, 3] };
+const rank = p => PKG[p]?.[2] || 0;
+const DAY = 864e5, now = () => Date.now();
+const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/wav': 'wav', 'audio/aac': 'aac', 'audio/webm': 'weba' };
+const RESERVED = new Set(['api', 'f', 'j', 'stop', 'img', 'admin', 'the-days', 'login', 'about', 'blog', 'help', 'pricing', 'privacy', 'terms']);
+const OFF = 'That part isn’t switched on yet.';
+// A family member can help with nearly everything, but never these.
+const OWNER_ONLY = ['pkg', 'fam', 'me', 'em', 'mn', 'pg', 'pe', 'ws', 'nx', 'a', 'cid', 'ct', 'up'];
+const PRIVATE = ['mn', 'em', 'ct', 'pe', 'ws', 'nx', 'gid'];
+
+const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY,v TEXT)',
+  'CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,created INTEGER,stop INTEGER DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS sessions(h TEXT PRIMARY KEY,uid TEXT,exp INTEGER)',
+  'CREATE TABLE IF NOT EXISTS codes(email TEXT PRIMARY KEY,h TEXT,exp INTEGER,tries INTEGER)',
+  'CREATE TABLE IF NOT EXISTS days(id TEXT PRIMARY KEY,uid TEXT,slug TEXT UNIQUE,data TEXT,ver INTEGER,pkg TEXT DEFAULT \'\',live INTEGER DEFAULT 0,created INTEGER,updated INTEGER)',
+  'CREATE INDEX IF NOT EXISTS days_uid ON days(uid)',
+  'CREATE TABLE IF NOT EXISTS members(day TEXT,pid TEXT,nonce TEXT,h TEXT UNIQUE,PRIMARY KEY(day,pid))',
+  'CREATE TABLE IF NOT EXISTS files(day TEXT,id TEXT,type TEXT,size INTEGER,pub INTEGER DEFAULT 0,created INTEGER,PRIMARY KEY(day,id))',
+  'CREATE TABLE IF NOT EXISTS guest(id TEXT PRIMARY KEY,day TEXT,kind TEXT,data TEXT,created INTEGER)',
+  'CREATE INDEX IF NOT EXISTS guest_day ON guest(day)',
+  'CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,day TEXT,pkg TEXT,amount INTEGER,pi TEXT,status TEXT,created INTEGER)',
+  'CREATE TABLE IF NOT EXISTS mail(day TEXT,k TEXT,at TEXT,pm INTEGER,subject TEXT,body TEXT,sent INTEGER DEFAULT 0,PRIMARY KEY(day,k))',
+  'CREATE INDEX IF NOT EXISTS mail_at ON mail(sent,at)',
+  'CREATE TABLE IF NOT EXISTS msgs(id TEXT PRIMARY KEY,uid TEXT,contact TEXT,body TEXT,created INTEGER)',
+  'CREATE TABLE IF NOT EXISTS hits(k TEXT PRIMARY KEY,n INTEGER,exp INTEGER)',
+];
+let ready;
+const init = env => ready ??= env.DB.batch(SCHEMA.map(s => env.DB.prepare(s))).catch(e => { ready = null; throw e; });
+
+const enc = new TextEncoder();
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const sha = async t => hex(await crypto.subtle.digest('SHA-256', enc.encode(t)));
+const mac = async (key, t) => hex(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), enc.encode(t)));
+const eq = (a, b) => { if (a.length != b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return !d; };
+const rnd = (n = 24) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+const newId = () => rnd(12).replace(/[-_]/g, 'x');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isMail = v => typeof v == 'string' && v.length < 120 && /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/.test(v);
+const str = (v, n) => String(v ?? '').trim().slice(0, n);
+class Stop extends Error { constructor(s, m) { super(m); this.s = s; } }
+const stop = (s, m) => { throw new Stop(s, m); };
+const J = (o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } });
+const cookies = r => Object.fromEntries((r.headers.get('cookie') || '').split(/;\s*/).filter(Boolean).map(c => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; }));
+const cookie = (n, v, days) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.round(days * 86400)}`;
+const one = (env, q, ...a) => env.DB.prepare(q).bind(...a).first();
+const run = (env, q, ...a) => env.DB.prepare(q).bind(...a).run();
+const all = async (env, q, ...a) => (await env.DB.prepare(q).bind(...a).all()).results;
+const secret = async env => { if (env.SECRET) return env.SECRET; await run(env, 'INSERT OR IGNORE INTO kv VALUES(?,?)', 'secret', rnd(32)); return (await one(env, 'SELECT v FROM kv WHERE k=?', 'secret')).v; };
+async function limit(env, k, n, mins) {
+  const slot = Math.floor(now() / (mins * 6e4)), r = await one(env, 'INSERT INTO hits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', `${k}:${slot}`, now() + mins * 12e4);
+  if (r.n > n) stop(429, 'That’s a lot at once. Give it a little while, then try again.');
+}
+const body = async (r, max = 1e6) => { if (+(r.headers.get('content-length') || 0) > max) stop(413, 'That’s too big to save.'); const t = await r.text(); if (t.length > max) stop(413, 'That’s too big to save.'); try { const o = JSON.parse(t); if (isO(o)) return o; } catch { } stop(400, 'Something was missing.'); };
+
+/* ---------- who's asking ---------- */
+async function who(env, r) {
+  const t = cookies(r).td; if (!t) return null;
+  return await one(env, 'SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.uid WHERE s.h=? AND s.exp>?', await sha(t), now());
+}
+async function session(env, uid) { const t = rnd(32); await run(env, 'INSERT INTO sessions VALUES(?,?,?)', await sha(t), uid, now() + 180 * DAY); return cookie('td', t, 180); }
+const memberTok = async (env, day, pid, nonce) => (await mac(await secret(env), `m:${day}:${pid}:${nonce}`)).slice(0, 40);
+async function member(env, tok, dayId) {
+  if (!/^[0-9a-f]{40}$/.test(tok || '')) return null;
+  const m = await one(env, 'SELECT day,pid FROM members WHERE h=?', await sha(tok));
+  return m && (!dayId || m.day == dayId) ? m : null;
+}
+const mine = async (env, u, id) => { const d = u && await one(env, 'SELECT * FROM days WHERE id=? AND uid=?', id, u.id); return d || stop(404, 'We couldn’t find that.'); };
+
+/* ---------- email ---------- */
+const site = (env, r) => (env.SITE || new URL(r.url).origin).replace(/\/$/, '');
+const letter = (inner, foot = '') => `<div style="background:#f4efe3;padding:28px 12px;font-family:Georgia,serif;color:#26302a"><div style="max-width:560px;margin:auto;background:#fffdf8;padding:36px 30px;font-size:17px;line-height:1.6">${inner}<p style="font-style:italic;font-size:19px;margin:28px 0 0">with love, The Days</p></div><p style="max-width:560px;margin:16px auto 0;font:13px/1.5 Arial,sans-serif;color:#6d6555;text-align:center">${foot}</p></div>`;
+const textH = t => String(t).split(/\n{2,}/).map(p => `<p style="margin:0 0 16px">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+const btn = (u, t) => `<p style="margin:24px 0"><a href="${esc(u)}" style="background:#303f32;color:#fdfaf3;padding:13px 24px;border-radius:5px;text-decoration:none;font-family:Arial,sans-serif;font-size:16px">${esc(t)}</a></p>`;
+async function send(env, { to, subject, html, text, reply, head }) {
+  if (!env.RESEND_KEY || !env.FROM) return false;
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: env.FROM, to: [to], subject: str(subject, 160).replace(/[\r\n]+/g, ' '), html, text, ...(reply ? { reply_to: reply } : {}), ...(head ? { headers: head } : {}) }) });
+  if (!r.ok) console.log('email failed', r.status);
+  return r.ok;
+}
+const footer = env => esc(env.ADDRESS || 'The Days, Alberta, Canada');
+
+/* ---------- what the public may see: only these things, nothing else ---------- */
+const PUB_A = ['name', 'known', 'born', 'died', 'is', 'faith', 'kind', 'saying', 'morning', 'drawer', 'laugh', 'food', 'hands', 'smell', 'taught', 'place', 'proud', 'miss'];
+const pick = (o, K) => Object.fromEntries(K.filter(k => o?.[k] != null).map(k => [k, o[k]]));
+function publicView(d, extra) {
+  const s = JSON.parse(d.data), det = s.pg?.det !== 0;
+  return {
+    a: pick(s.a, det ? [...PUB_A, 'date', 'time', 'venue'] : PUB_A), pg: pick(s.pg, ['q', 'qb', 'snd', 'det', 'don', 'rsv']), snd: s.pg?.snd == 'own' ? s.snd : undefined,
+    style: s.style, stripe: s.stripe, fx: s.fx, fy: s.fy, fz: s.fz, cover: s.cover, story: s.story, songs: (s.songs || []).slice(0, 1), words: { obit: s.words?.obit || '' },
+    mem: (s.mem || []).map(m => pick(m, ['id', 'src', 't', 'f', 's', 'k', 'vid', 'vs', 'y'])), sv: det ? pick(s.sv, ['rec', 'live']) : {}, fl: det && s.pg?.don !== 0 ? s.fl : {}, look: det ? pick(s.look, ['wear']) : {}, lk: det ? pick(s.lk, ['wear']) : {},
+    tr: [...(s.tr || []).map(t => pick(t, ['k', 'n', 't', 'd', 'id'])), ...extra], cid: d.id,
+  };
+}
+async function access(env, r, d, u) { // public page, or family only
+  const s = JSON.parse(d.data); if (s.pg?.vis != 'fam') return true;
+  if (u && u.id == d.uid) return true;
+  if (u?.email && (s.fam || []).some(p => String(p.c || '').toLowerCase().trim() == u.email)) return true;
+  return !!await member(env, cookies(r).tj, d.id);
+}
+
+/* ---------- saving ---------- */
+const refs = (id, text) => [...new Set([...text.matchAll(new RegExp(`/f/${id}/([\\w-]{1,60})`, 'g'))].map(m => m[1]))];
+async function save(env, id, change) {
+  for (let i = 0; i < 4; i++) {
+    const d = await one(env, 'SELECT * FROM days WHERE id=?', id); if (!d) stop(404, 'We couldn’t find that.');
+    const s = change(JSON.parse(d.data)), t = JSON.stringify(s); if (t.length > 9e5) stop(413, 'This one’s full. Write to us and we’ll make room.');
+    const w = await run(env, 'UPDATE days SET data=?,ver=ver+1,updated=? WHERE id=? AND ver=?', t, now(), id, d.ver);
+    if (w.meta.changes) {
+      const L = refs(id, JSON.stringify([s.mem, s.pg?.snd == 'own' ? s.snd : ''])), v = (s.mem || []).filter(m => m.vid).map(m => 'o-' + m.id), was = refs(id, JSON.stringify([JSON.parse(d.data).mem, JSON.parse(d.data).snd]));
+      const want = [...new Set([...L, ...v])];
+      if (want.join() != was.join() || v.length) { const q = [env.DB.prepare('UPDATE files SET pub=0 WHERE day=?').bind(id)]; for (let k = 0; k < want.length; k += 80) { const c = want.slice(k, k + 80); q.push(env.DB.prepare(`UPDATE files SET pub=1 WHERE day=? AND id IN(${c.map(() => '?').join()})`).bind(id, ...c)); } await env.DB.batch(q); }
+      return { ver: d.ver + 1, prev: d.ver, data: s, pkg: d.pkg, slug: d.slug, live: d.live };
+    }
+  }
+  stop(409, 'Someone else was saving at the same moment. Try once more.');
+}
+const slugOf = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+async function goLive(env, d) {
+  if (d.slug) { await run(env, 'UPDATE days SET live=1 WHERE id=?', d.id); return d.slug; }
+  const w = String(JSON.parse(d.data).a?.name || '').trim().split(/\s+/), T = [slugOf([w[0], w.at(-1)].join(' ')), slugOf(w.join(' '))], base = T[1] || 'someone-loved';
+  for (let i = 2; i < 12; i++) T.push(`${base}-${i}`); T.push(`${base}-${newId().toLowerCase().slice(0, 5)}`);
+  for (const s of T) { if (s.length < 3 || RESERVED.has(s)) continue; try { const r = await run(env, 'UPDATE days SET slug=?,live=1 WHERE id=? AND slug IS NULL', s, d.id); if (r.meta.changes) return s; } catch { } }
+  stop(500, 'We couldn’t make their address. Write to us and we’ll fix it today.');
+}
+
+/* ---------- payments ---------- */
+async function stripe(env, path, form) {
+  const r = await fetch('https://api.stripe.com/v1/' + path, { method: form ? 'POST' : 'GET', headers: { authorization: `Bearer ${env.STRIPE_KEY}`, ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: form && new URLSearchParams(form).toString() }), o = await r.json();
+  if (!r.ok) { console.log('stripe', r.status, o.error?.code || o.error?.type); stop(502, 'The payment page didn’t open. Nothing was charged. Try again in a minute.'); }
+  return o;
+}
+async function settle(env, cs) { // safe to run twice
+  if (cs?.payment_status != 'paid' || cs.metadata?.app != 'thedays') return false;
+  const { day, pkg } = cs.metadata, d = await one(env, 'SELECT * FROM days WHERE id=?', day); if (!d || !PKG[pkg]) return false;
+  await run(env, 'INSERT OR IGNORE INTO orders VALUES(?,?,?,?,?,?,?)', cs.id, day, pkg, cs.amount_total || 0, cs.payment_intent || '', 'paid', now());
+  if (rank(pkg) > rank(d.pkg)) await run(env, 'UPDATE days SET pkg=? WHERE id=?', pkg, day);
+  await goLive(env, d); return true;
+}
+async function hook(env, r) {
+  if (!env.STRIPE_WEBHOOK) return J({ off: 1 }, 503);
+  const raw = await r.text(), P = (r.headers.get('stripe-signature') || '').split(',').map(x => x.split('=')), t = P.find(x => x[0] == 't')?.[1], want = await mac(env.STRIPE_WEBHOOK, `${t}.${raw}`);
+  if (!t || Math.abs(now() / 1000 - t) > 300 || !P.some(x => x[0] == 'v1' && eq(x[1] || '', want))) return J({ error: 'bad signature' }, 400);
+  const e = JSON.parse(raw), o = e.data?.object;
+  if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(e.type)) await settle(env, o);
+  if (e.type == 'charge.refunded' && o.refunded) {
+    const x = await one(env, 'SELECT * FROM orders WHERE pi=?', o.payment_intent || '-');
+    if (x) { await run(env, 'UPDATE orders SET status=? WHERE id=?', 'refunded', x.id); const L = await all(env, 'SELECT pkg FROM orders WHERE day=? AND status=?', x.day, 'paid'), best = L.map(y => y.pkg).sort((a, b) => rank(b) - rank(a))[0] || ''; await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, x.day); }
+  }
+  return J({ ok: 1 });
+}
+
+/* ---------- files ---------- */
+async function upload(env, r, day, fid, guest) {
+  if (!/^[\w-]{1,60}$/.test(fid)) stop(400, 'Something was missing.');
+  const type = (r.headers.get('content-type') || '').split(';')[0].toLowerCase(), size = +(r.headers.get('content-length') || 0), max = guest ? 40e6 : 95e6;
+  if (!TYPES[type]) stop(415, 'We can take photos, videos and recordings. That one’s a different kind of file.');
+  if (!size || size > max) stop(413, 'That one’s too big. Try a shorter clip.');
+  const used = (await one(env, 'SELECT COALESCE(SUM(size),0) n FROM files WHERE day=?', day)).n; if (used + size > 6e9) stop(413, 'This page is full. Write to us and we’ll make room.');
+  if (guest && await one(env, 'SELECT 1 x FROM files WHERE day=? AND id=?', day, fid)) stop(409, 'Try that once more.');
+  await env.FILES.put(`${day}/${fid}`, r.body, { httpMetadata: { contentType: type } });
+  await run(env, 'INSERT INTO files VALUES(?,?,?,?,0,?) ON CONFLICT(day,id) DO UPDATE SET type=excluded.type,size=excluded.size', day, fid, type, size, now());
+  return `/f/${day}/${fid}`;
+}
+async function serve(env, r, day, fid) {
+  const f = await one(env, 'SELECT f.*,d.uid,d.live,d.data FROM files f JOIN days d ON d.id=f.day WHERE f.day=? AND f.id=?', day, fid); if (!f) stop(404, 'We couldn’t find that.');
+  const u = await who(env, r), own = u?.id == f.uid, fam = !own && await member(env, cookies(r).tj, day);
+  if (!own && !fam && !(f.pub && f.live && await access(env, r, { id: day, uid: f.uid, data: f.data }, u))) stop(404, 'We couldn’t find that.');
+  const range = /^bytes=(\d+)-(\d*)$/.exec(r.headers.get('range') || ''), opt = range ? { range: { offset: +range[1], length: Math.min(f.size, range[2] ? +range[2] + 1 : f.size) - +range[1] } } : {};
+  if (range && opt.range.length <= 0) return new Response(null, { status: 416 });
+  const o = await env.FILES.get(`${day}/${fid}`, opt); if (!o) stop(404, 'We couldn’t find that.');
+  const h = { 'content-type': f.type, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes', 'content-security-policy': "default-src 'none'" };
+  if (range) { h['content-range'] = `bytes ${opt.range.offset}-${opt.range.offset + opt.range.length - 1}/${f.size}`; h['content-length'] = String(opt.range.length); } else h['content-length'] = String(f.size);
+  return new Response(o.body, { status: range ? 206 : 200, headers: h });
+}
+
+/* ---------- the letters, kept in step with the day ---------- */
+async function setMail(env, day, L) {
+  if (!Array.isArray(L)) return;
+  const ok = L.slice(0, 30).filter(m => /^[a-z0-9]{2,8}$/.test(m.k) && /^\d{4}-\d\d-\d\d$/.test(m.at)), q = [env.DB.prepare('DELETE FROM mail WHERE day=? AND sent=0').bind(day)];
+  for (const m of ok) q.push(env.DB.prepare('INSERT OR IGNORE INTO mail VALUES(?,?,?,?,?,?,0)').bind(day, m.k, m.at, m.k == 'eve' ? 1 : 0, str(m.subject, 160), str(m.body, 4000)));
+  await env.DB.batch(q);
+}
+async function post(env, pm) { // runs each morning and each evening
+  await init(env); await run(env, 'DELETE FROM hits WHERE exp<?', now()); await run(env, 'DELETE FROM codes WHERE exp<?', now()); await run(env, 'DELETE FROM sessions WHERE exp<?', now());
+  if (!env.SITE) return 0;
+  const today = new Date(now() - 7 * 36e5).toISOString().slice(0, 10), late = new Date(now() - 7 * 36e5 - 2 * DAY).toISOString().slice(0, 10); let n = 0;
+  await run(env, 'UPDATE mail SET sent=2 WHERE sent=0 AND at<?', late);
+  for (const m of await all(env, "SELECT m.*,u.email,u.id AS owner FROM mail m JOIN days d ON d.id=m.day JOIN users u ON u.id=d.uid WHERE m.sent=0 AND m.at<=? AND m.pm=? AND u.email IS NOT NULL AND u.stop=0 AND d.pkg!='' LIMIT 80", today, pm)) {
+    const off = `${env.SITE}/stop/${m.owner}/${(await mac(await secret(env), 'stop:' + m.owner)).slice(0, 32)}`;
+    if (await send(env, { to: m.email, subject: m.subject, text: m.body, html: letter(textH(m.body) + btn(env.SITE, 'Open their page'), `Having a very hard day? Call or text 9-8-8 any time, anywhere in Canada.<br><a href="${esc(off)}" style="color:#6d6555">Stop these letters</a> · ${footer(env)}`), head: { 'List-Unsubscribe': `<${off}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } })) { await run(env, 'UPDATE mail SET sent=1 WHERE day=? AND k=?', m.day, m.k); n++; }
+  }
+  return n;
+}
+
+/* ---------- the doors ---------- */
+async function api(env, r, path) {
+  const ip = r.headers.get('cf-connecting-ip') || 'x', m = r.method, P = path.split('/').slice(2), u = await who(env, r), S = site(env, r);
+  if (path == '/api/stripe' && m == 'POST') return hook(env, r);
+  if (m != 'GET') { // only our own pages may change anything
+    const o = r.headers.get('origin'); if (r.headers.get('x-days') != '1' || (o && new URL(o).host != new URL(r.url).host)) stop(403, 'That didn’t come from our page.');
+  }
+  const on = { mail: !!(env.RESEND_KEY && env.FROM), pay: !!env.STRIPE_KEY, write: !!env.ANTHROPIC_KEY };
+
+  if (path == '/api/me') return J({ on, tax: !!env.STRIPE_TAX, email: u?.email || '', days: u ? await all(env, 'SELECT id,ver,pkg,slug,live,updated FROM days WHERE uid=? ORDER BY updated DESC LIMIT 40', u.id) : [] });
+
+  if (path == '/api/code' && m == 'POST') {
+    const e = str((await body(r, 2e3)).email, 120).toLowerCase(); if (!isMail(e)) stop(400, 'That doesn’t look like a whole email address.');
+    if (!on.mail) stop(503, 'Sign-in emails aren’t switched on yet.');
+    await limit(env, 'ci' + ip, 20, 60); await limit(env, 'ce' + e, 5, 60);
+    const c = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
+    await run(env, 'INSERT INTO codes VALUES(?,?,?,0) ON CONFLICT(email) DO UPDATE SET h=excluded.h,exp=excluded.exp,tries=0', e, await mac(await secret(env), `c:${e}:${c}`), now() + 15 * 6e4);
+    if (!await send(env, { to: e, subject: `${c} is your code for The Days`, text: `Your code is ${c}. It works for 15 minutes.\n\nIf you didn’t ask for this, you can ignore it.`, html: letter(`<p>Here’s your code. It works for 15 minutes.</p><p style="font:600 38px/1 Arial,sans-serif;letter-spacing:7px;margin:22px 0">${c}</p><p>If you didn’t ask for this, you can ignore it.</p>`, footer(env)) })) stop(502, 'The email didn’t go out. Check the address and try once more.');
+    return J({ ok: 1 });
+  }
+  if (path == '/api/enter' && m == 'POST') {
+    const b = await body(r, 2e3), e = str(b.email, 120).toLowerCase(), c = str(b.code, 12).replace(/\D/g, ''); await limit(env, 'en' + ip, 40, 60);
+    const k = await one(env, 'UPDATE codes SET tries=tries+1 WHERE email=? AND exp>? RETURNING h,tries', e, now());
+    if (!k || k.tries > 5 || !eq(k.h, await mac(await secret(env), `c:${e}:${c}`))) stop(400, k?.tries > 5 ? 'That’s too many tries. Ask for a new code.' : 'That code didn’t match. Check it, or ask for a new one.');
+    await run(env, 'DELETE FROM codes WHERE email=?', e);
+    let x = await one(env, 'SELECT id FROM users WHERE email=?', e), id = x?.id;
+    if (u && !u.email) { if (id) { await run(env, 'UPDATE days SET uid=? WHERE uid=?', id, u.id); await run(env, 'DELETE FROM sessions WHERE uid=?', u.id); await run(env, 'DELETE FROM users WHERE id=?', u.id); } else { id = u.id; await run(env, 'UPDATE users SET email=? WHERE id=?', e, id); await run(env, 'DELETE FROM sessions WHERE uid=?', id); } }
+    if (!id) { id = newId(); await run(env, 'INSERT INTO users(id,email,created) VALUES(?,?,?)', id, e, now()); }
+    return J({ ok: 1, email: e }, 200, { 'set-cookie': await session(env, id) });
+  }
+  if (path == '/api/leave' && m == 'POST') { const t = cookies(r).td; if (t) await run(env, 'DELETE FROM sessions WHERE h=?', await sha(t)); return J({ ok: 1 }, 200, { 'set-cookie': cookie('td', '', 0) }); }
+
+  if (path == '/api/days' && m == 'POST') {
+    await limit(env, 'nd' + ip, 25, 60); const b = await body(r); let id = u?.id, h = {};
+    if (!id) { id = newId(); await run(env, 'INSERT INTO users(id,created) VALUES(?,?)', id, now()); h['set-cookie'] = await session(env, id); }
+    if ((await one(env, 'SELECT COUNT(*) n FROM days WHERE uid=?', id)).n >= 40) stop(403, 'Write to us and we’ll help you add more.');
+    const s = isO(b.data) ? b.data : {}; delete s.pkg; const d = newId();
+    await run(env, 'INSERT INTO days(id,uid,data,ver,created,updated) VALUES(?,?,?,1,?,?)', d, id, JSON.stringify(s), now(), now());
+    return J({ id: d, ver: 1 }, 200, h);
+  }
+  if (P[0] == 'days' && P[1]) {
+    const d = await mine(env, u, P[1]), out = x => ({ ver: x.ver, pkg: x.pkg, slug: x.slug, live: x.live });
+    if (!P[2] && m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J(out(d)) : J({ ...out(d), data: JSON.parse(d.data) });
+    if (!P[2] && m == 'DELETE') {
+      for (const f of await all(env, 'SELECT id FROM files WHERE day=?', d.id)) await env.FILES.delete(`${d.id}/${f.id}`);
+      await env.DB.batch(['files', 'guest', 'members', 'mail'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE day=?`).bind(d.id)).concat(env.DB.prepare('DELETE FROM days WHERE id=?').bind(d.id))); return J({ ok: 1 });
+    }
+    if (P[2] == 'sync' && m == 'POST') {
+      const b = await body(r), p = isO(b.p) ? b.p : {}; for (const k of ['s', 'o', 'a']) if (p[k]) delete p[k].pkg;
+      const w = await save(env, d.id, s => apply(p, s)); if (b.mail) await setMail(env, d.id, b.mail);
+      return J({ ...out(w), ...(w.prev != b.ver ? { data: w.data } : {}) });
+    }
+    if (P[2] == 'files' && P[3] && m == 'PUT') { await limit(env, 'up' + u.id, 900, 60); return J({ src: await upload(env, r, d.id, P[3]) }); }
+    if (P[2] == 'guest' && m == 'GET') return J({ items: (await all(env, 'SELECT * FROM guest WHERE day=? ORDER BY created LIMIT 200', d.id)).map(g => ({ id: g.id, kind: g.kind, ...JSON.parse(g.data) })) });
+    if (P[2] == 'guest' && m == 'POST') { const L = ((await body(r, 5e4)).got || []).slice(0, 200).map(String); if (L.length) await env.DB.batch(L.map(i => env.DB.prepare('DELETE FROM guest WHERE id=? AND day=?').bind(i, d.id))); return J({ ok: 1 }); }
+    if (P[2] == 'link' && m == 'POST') {
+      const b = await body(r, 5e3), s = JSON.parse(d.data), p = (s.fam || []).find(x => x.id == b.pid); if (!p) stop(404, 'Add them to the family first.');
+      if (!u.email) stop(401, 'Save your place with an email first, so they know it’s you.');
+      await run(env, 'INSERT OR IGNORE INTO members(day,pid,nonce) VALUES(?,?,?)', d.id, p.id, rnd(12)); const x = await one(env, 'SELECT nonce FROM members WHERE day=? AND pid=?', d.id, p.id), t = await memberTok(env, d.id, p.id, x.nonce); await run(env, 'UPDATE members SET h=? WHERE day=? AND pid=?', await sha(t), d.id, p.id);
+      const url = `${S}/j/${t}`; if (!b.send) return J({ url });
+      if (!on.mail) stop(503, OFF); if (!isMail(String(p.c || '').trim())) stop(400, 'Add their email address first.'); await limit(env, 'iv' + u.id, 60, 1440);
+      const nm = s.a?.known || s.a?.name || 'someone you love', from = str(s.me, 60) || 'Your family';
+      if (!await send(env, { to: p.c.trim(), reply: u.email, subject: `${from} would like your help with ${/s$/.test(nm) ? nm + '’' : nm + '’s'} day`, text: `${str(b.text, 1500)}\n\n${url}`, html: letter(textH(str(b.text, 1500)) + btn(url, 'See the family page'), `${esc(from)} asked us to send this to you, once. ${footer(env)}`) })) stop(502, 'The email didn’t go out. Check the address and try once more.');
+      return J({ url, sent: 1 });
+    }
+    if (P[2] == 'bulletin' && m == 'POST') {
+      if (!on.mail) stop(503, OFF); if (rank(d.pkg) < 2) stop(402, 'The bulletin comes with The Day.'); const b = await body(r, 5e3), s = JSON.parse(d.data), T = str(b.text, 900); if (!T) stop(400, 'Add a few words first.'); await limit(env, 'bl' + d.id, 12, 1440); let n = 0;
+      for (const x of await all(env, 'SELECT pid,nonce FROM members WHERE day=?', d.id)) { const p = (s.fam || []).find(y => y.id == x.pid); if (!p || !isMail(String(p.c || '').trim()) || (b.to == 'org' && p.role != 'apr') || p.role == 'con' || p.al == 'none') continue; const url = `${S}/j/${await memberTok(env, d.id, p.id, x.nonce)}`; if (await send(env, { to: p.c.trim(), reply: u.email || undefined, subject: `An update about ${s.a?.known || s.a?.name || 'the day'}`, text: `${T}\n\n${url}`, html: letter(textH(T) + btn(url, 'Open the family page'), `You’re getting this because the family added you. To stop, tell ${esc(str(s.me, 60) || 'the organizer')}. ${footer(env)}`) })) n++; }
+      return J({ sent: n });
+    }
+    if (P[2] == 'pay' && m == 'POST') {
+      if (!on.pay) stop(503, 'Payments aren’t open yet. Nothing was charged.'); if (!u.email) stop(401, 'Save your place first, so you never lose what you’ve paid for.');
+      const k = (await body(r, 2e3)).pkg; if (!PKG[k] || rank(k) <= rank(d.pkg)) stop(400, 'You already have that one.'); const due = PKG[k][1] - (PKG[d.pkg]?.[1] || 0);
+      const cs = await stripe(env, 'checkout/sessions', { mode: 'payment', customer_email: u.email, success_url: `${S}/?paid={CHECKOUT_SESSION_ID}#buy`, cancel_url: `${S}/#buy`, 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': 'cad', 'line_items[0][price_data][unit_amount]': due, 'line_items[0][price_data][product_data][name]': `The Days: ${PKG[k][0]}`, 'metadata[app]': 'thedays', 'metadata[day]': d.id, 'metadata[pkg]': k, 'payment_intent_data[metadata][day]': d.id, ...(env.STRIPE_TAX ? { 'automatic_tax[enabled]': 'true' } : {}) });
+      return J({ url: cs.url });
+    }
+    /* where to mail a sympathy card. It goes to the help inbox and is not kept in the database */
+    if (P[2] == 'post' && m == 'POST') {
+      if (!d.pkg) stop(402, 'This opens once a package is chosen.'); await limit(env, 'ps' + d.id, 3, 1440);
+      const b = await body(r, 3e3), n = str(b.name, 80), a = str(b.addr, 300); if (!a) stop(400, 'Add your address first.');
+      const s = JSON.parse(d.data), dy = /^\d{4}-\d\d-\d\d$/.test(s.a?.date || '') ? new Date(s.a.date + 'T12:00:00Z') : new Date(), on1 = new Date(Math.max(+dy, Date.now()) + 21 * 864e5).toISOString().slice(0, 10);
+      const t = `Please mail a sympathy card around ${on1}.\n\n${n}\n${a}\n\nThey lost: ${str(s.a?.name, 80) || 'no name yet'}\nThe day: ${s.a?.date || 'not set'}\n\nDelete this email once the card is in the mail.`;
+      if (!env.HELP_TO || !await send(env, { to: env.HELP_TO, subject: `Mail a card around ${on1}`, text: t, html: letter(textH(t)) })) stop(503, 'We couldn’t save that just now. Please try again later.');
+      return J({ ok: 1 });
+    }
+    if (P[2] == 'paid' && m == 'POST') { const c = str((await body(r, 2e3)).cs, 120); if (!/^cs_\w+$/.test(c) || !on.pay) stop(400, 'Something was missing.'); const cs = await stripe(env, 'checkout/sessions/' + c); if (cs.metadata?.day == d.id) await settle(env, cs); return J(out(await one(env, 'SELECT * FROM days WHERE id=?', d.id))); }
+    stop(404, 'We couldn’t find that.');
+  }
+  if (path == '/api/write' && m == 'POST') {
+    if (!on.write) stop(503, 'Drafting isn’t switched on yet. You can still write here.'); if (!u?.email) stop(401, 'Save your place first, then we’ll write it.');
+    const b = await body(r, 6e4), p = str(b.prompt, 4e4); if (p.length < 20) stop(400, 'Something was missing.');
+    const paid = await one(env, "SELECT 1 x FROM days WHERE uid=? AND pkg!=''", u.id); await limit(env, 'wr' + u.id, paid ? 60 : 12, 1440); await limit(env, 'wa', +(env.WRITE_CAP || 1500), 1440);
+    const a = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: env.MODEL || 'claude-sonnet-5-6', max_tokens: 3000, system: 'You help a grieving family write for a funeral or memorial: obituaries, eulogies, life stories, speeches, readings, song ideas and small touches. Use only facts the family gave you. Never invent a name, date, place or event. If the request is for anything else, reply exactly: We can only help with words for the day.', messages: [{ role: 'user', content: p }] }) }), o = await a.json().catch(() => ({}));
+    const t = (o.content || []).filter(c => c.type == 'text').map(c => c.text).join('').trim(); if (!a.ok || !t) { console.log('write', a.status, o.error?.type); stop(502, 'That didn’t work just now. Your words are still here.'); }
+    return J({ text: t });
+  }
+  if (path == '/api/ask' && m == 'POST') {
+    await limit(env, 'as' + ip, 8, 60); const b = await body(r, 1e4), t = str(b.text, 1500), c = str(b.contact, 120); if (!t || !c) stop(400, 'Add a few words, and how to reach you.');
+    await run(env, 'INSERT INTO msgs VALUES(?,?,?,?,?)', newId(), u?.id || '', c, t, now());
+    const sent = env.HELP_TO && await send(env, { to: env.HELP_TO, reply: isMail(c) ? c : undefined, subject: 'Someone needs help: ' + t.slice(0, 60), text: `${t}\n\nReach them at: ${c}\nAccount: ${u?.email || 'not signed in'}\nPage: ${str(b.page, 80)}`, html: letter(textH(`${t}\n\nReach them at: ${c}\nAccount: ${u?.email || 'not signed in'}\nPage: ${str(b.page, 80)}`)) });
+    return J({ ok: 1, sent: !!sent });
+  }
+  /* the public page */
+  if (P[0] == 'p' && P[1]) {
+    const d = await one(env, 'SELECT * FROM days WHERE slug=? AND live=1', P[1].toLowerCase()); if (!d) stop(404, 'We couldn’t find that page.');
+    if (!await access(env, r, d, u)) return J({ private: 1, name: JSON.parse(d.data).a?.name || '' }, 403);
+    if (!P[2] && m == 'GET') { const g = (await all(env, "SELECT id,data FROM guest WHERE day=? AND kind='tr' ORDER BY created LIMIT 200", d.id)).map(x => { const t = JSON.parse(x.data); return { id: x.id, k: t.k, n: t.n, t: '', d: t.d }; }); return J(publicView(d, g)); }
+    await limit(env, 'g' + ip, 40, 60);
+    if (P[2] == 'photo' && m == 'POST') { await limit(env, 'gp' + d.id, 600, 1440); const id = 'g-' + newId(); return J({ src: await upload(env, r, d.id, id, 1) }); }
+    if (P[2] == 'add' && m == 'POST') {
+      await limit(env, 'gd' + d.id, 1500, 1440); const b = await body(r, 1e4), n = str(b.n, 60); if (!n) stop(400, 'Add your name, so the family knows who it’s from.'); let o;
+      if (b.kind == 'story') { const src = String(b.src || ''), ours = x => new RegExp(`^/f/${d.id}/g-\\w+$`).test(String(x || '')); o = { t: str(b.t, 260), f: n, ...(ours(src) ? { src } : {}), ...(ours(b.vs) ? { vs: b.vs } : {}) }; if (!o.t && !o.src) stop(400, 'Add a few words first, or choose photos.'); }
+      else if (b.kind == 'tr') o = { k: ['candle', 'flower', 'note'].includes(b.k) ? b.k : 'candle', n, t: str(b.t, 300), d: str(b.d, 30) };
+      else if (b.kind == 'rs') o = { n, c: Math.max(1, Math.min(20, +b.c || 1)) }; else stop(400, 'Something was missing.');
+      await run(env, 'INSERT INTO guest VALUES(?,?,?,?,?)', newId(), d.id, b.kind, JSON.stringify(o), now()); return J({ ok: 1 });
+    }
+    if (P[2] == 'report' && m == 'POST') { const t = str((await body(r, 5e3)).text, 1000); await run(env, 'INSERT INTO msgs VALUES(?,?,?,?,?)', newId(), '', 'report', `${d.slug}: ${t}`, now()); if (env.HELP_TO) await send(env, { to: env.HELP_TO, subject: `A page was reported: ${d.slug}`, text: t, html: letter(textH(`${S}/${d.slug}\n\n${t}`)) }); return J({ ok: 1 }); }
+  }
+  /* a family member's own link */
+  if (P[0] == 'j' && P[1]) {
+    const x = await member(env, P[1]); if (!x) stop(404, 'This link isn’t working. Ask whoever sent it for a new one.');
+    const d = await one(env, 'SELECT * FROM days WHERE id=?', x.day), s = d && JSON.parse(d.data), p = s?.fam?.find(y => y.id == x.pid); if (!p) stop(404, 'This link isn’t working. Ask whoever sent it for a new one.');
+    const h = { 'set-cookie': cookie('tj', P[1], 180) }, only = p.role == 'con', view = (s, d) => { if (only) return { ...publicView({ id: d.id, data: JSON.stringify(s) }, []), fam: [{ ...p }], me: s.me, wait: [] }; const o = { ...s, fam: s.fam.map(y => y.id == p.id ? y : { ...y, c: '' }), cid: d.id }; for (const k of PRIVATE) delete o[k]; return o; };
+    if (m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J({ ver: d.ver }, 200, h) : J({ ver: d.ver, pid: p.id, slug: d.live ? d.slug : '', data: view(s, d) }, 200, h);
+    if (P[2] == 'files' && m == 'PUT') { await limit(env, 'um' + x.pid, 300, 60); return J({ src: await upload(env, r, d.id, 'm-' + newId()) }); }
+    if (P[2] == 'sync' && m == 'POST') {
+      const b = await body(r), q = isO(b.p) ? b.p : {}, self = q.a?.fam?.up?.find?.(y => y?.id == p.id), ok = only ? { a: q.a?.wait ? { wait: { up: (q.a.wait.up || []).slice(0, 30) } } : undefined } : q;
+      for (const k of OWNER_ONLY) { for (const z of ['s', 'o', 'a']) if (ok[z]) delete ok[z][k]; if (ok.d) ok.d = ok.d.filter(y => y != k); }
+      const w = await save(env, d.id, s0 => { const t = apply(ok, s0), y = t.fam?.find(z => z.id == p.id); if (y && (b.joined || self)) t.fam = t.fam.map(z => z.id == p.id ? { ...z, ...(b.joined ? { st: 'yes' } : {}), ...(self && ['email', 'text', 'both', 'none', ''].includes(self.al) ? { al: self.al } : {}) } : z); return t; });
+      return J({ ver: w.ver, ...(w.prev != b.ver ? { data: view(w.data, d) } : {}) });
+    }
+  }
+  stop(404, 'We couldn’t find that.');
+}
+
+const SEC = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=31536000', 'permissions-policy': 'camera=(), geolocation=(), microphone=()', 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' data: blob: https://itunes.apple.com https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" };
+async function page(env, r, slug, fam) {
+  const a = await env.ASSETS.fetch(new Request(new URL('/', r.url), { headers: { accept: 'text/html' } })); if (!slug && !fam) return new Response(a.body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEC } }); let t = await a.text(), code = 200, name = '';
+  if (slug) { const d = await one(env, 'SELECT id,data,cast(live as int) live FROM days WHERE slug=? AND live=1', slug); if (d) { const s = JSON.parse(d.data); if (s.pg?.vis != 'fam') { name = str(s.a?.name || s.a?.known, 90); const src = s.mem?.find(m => m.id == s.cover)?.src || s.mem?.find(m => m.src && !m.vid)?.src || ''; const meta = `<meta property="og:title" content="${esc(name)}"><meta property="og:description" content="Photos, stories and the details of the day.">${src.startsWith('/f/') ? `<meta property="og:image" content="${esc(site(env, r) + src)}">` : ''}`; t = t.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(name)}</title>${meta}`); } } else code = 404; }
+  const h = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEC }; if (slug || fam) h['x-robots-tag'] = 'noindex'; if (fam) h['referrer-policy'] = 'no-referrer';
+  return new Response(t, { status: code, headers: h });
+}
+export default {
+  async fetch(r, env) {
+    const { pathname: p, host, search } = new URL(r.url);
+    // one home address: the .ca and any www go to the main one
+    if (env.SITE && r.method == 'GET' && /^(www\.)?withlovethedays\.(com|ca)$/.test(host) && host != new URL(env.SITE).host) return Response.redirect(env.SITE.replace(/\/$/, '') + p + search, 301);
+    try {
+      if (p == '/') return page(env, r);
+      await init(env);
+      if (p.startsWith('/api/')) return await api(env, r, p);
+      const f = /^\/f\/(\w+)\/([\w-]+)$/.exec(p); if (f) return await serve(env, r, f[1], f[2]);
+      if (/^\/j\/[0-9a-f]{40}$/.test(p)) return page(env, r, '', 1);
+      const x = /^\/stop\/(\w+)\/([0-9a-f]{32})$/.exec(p);
+      if (x) { if (!eq(x[2], (await mac(await secret(env), 'stop:' + x[1])).slice(0, 32))) stop(404, ''); if (r.method == 'POST') { await run(env, 'UPDATE users SET stop=1 WHERE id=?', x[1]); return new Response(letter('<p>Done. We won’t send any more letters.</p><p>Their page is still right where you left it.</p>'), { headers: { 'content-type': 'text/html; charset=utf-8' } }); } return new Response(letter(`<p>Would you like us to stop the letters?</p><form method="post"><button style="background:#303f32;color:#fdfaf3;border:0;padding:13px 24px;border-radius:5px;font-size:16px">Yes, stop them</button></form>`), { headers: { 'content-type': 'text/html; charset=utf-8' } }); }
+      const s = /^\/([a-z0-9][a-z0-9-]{1,69})\/?$/i.exec(p); if (s && !RESERVED.has(s[1].toLowerCase())) return page(env, r, s[1].toLowerCase());
+      return env.ASSETS.fetch(r);
+    } catch (e) {
+      if (e instanceof Stop) return p.startsWith('/api/') || p.startsWith('/f/') ? J({ error: e.message }, e.s) : new Response('Not found', { status: e.s });
+      console.log('error', p.replace(/[0-9a-f]{40}/, '…'), e?.message); return J({ error: 'Something went wrong on our side. What you’ve made is safe. Try once more.' }, 500);
+    }
+  },
+  async scheduled(ev, env) { await post(env, new Date(ev.scheduledTime).getUTCHours() < 8 ? 1 : 0); },
+};
+export { post };
