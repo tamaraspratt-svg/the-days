@@ -58,6 +58,7 @@ async function limit(env, k, n, mins) {
   const slot = Math.floor(now() / (mins * 6e4)), r = await one(env, 'INSERT INTO hits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', `${k}:${slot}`, now() + mins * 12e4);
   if (r.n > n) stop(429, 'That’s a lot at once. Give it a little while, then try again.');
 }
+const NEAR = { pr: 'print shop', fh: 'funeral home', fl: 'florist', ha: 'community hall rental', ch: 'church', ca: 'catering', sc: 'Service Canada Centre', la: 'wills and estates lawyer', st: 'headstone monument company', gr: 'grief support' };
 /* print shops near a family. An email address is only used if it's really on the shop's own website. */
 const cfE = h => { const b = h.match(/../g).map(x => parseInt(x, 16)); return b.slice(1).map(x => String.fromCharCode(x ^ b[0])).join(''); };
 async function onSite(e, L) {
@@ -228,7 +229,7 @@ async function api(env, r, path) {
   if (m != 'GET') { // only our own pages may change anything
     const o = r.headers.get('origin'); if (r.headers.get('x-days') != '1' || (o && new URL(o).host != new URL(r.url).host)) stop(403, 'That didn’t come from our page.');
   }
-  const on = { mail: !!(env.RESEND_KEY && env.FROM), pay: !!env.STRIPE_KEY, write: !!env.ANTHROPIC_KEY };
+  const on = { mail: !!(env.RESEND_KEY && env.FROM), pay: !!env.STRIPE_KEY, write: !!env.ANTHROPIC_KEY, near: !!env.GOOGLE_KEY };
 
   if (path == '/api/me') return J({ on, tax: !!env.STRIPE_TAX, email: u?.email || '', days: u ? await all(env, 'SELECT id,ver,pkg,slug,live,updated FROM days WHERE uid=? ORDER BY updated DESC LIMIT 40', u.id) : [] });
 
@@ -316,6 +317,17 @@ async function api(env, r, path) {
     const a = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: env.MODEL || 'claude-sonnet-5-6', max_tokens: 3000, system: 'You help a grieving family write for a funeral or memorial: obituaries, eulogies, life stories, speeches, readings, song ideas and small touches. Use only facts the family gave you. Never invent a name, date, place or event. If the request is for anything else, reply exactly: We can only help with words for the day.', messages: [{ role: 'user', content: p }] }) }), o = await a.json().catch(() => ({}));
     const t = (o.content || []).filter(c => c.type == 'text').map(c => c.text).join('').trim(); if (!a.ok || !t) { console.log('write', a.status, o.error?.type); stop(502, 'That didn’t work just now. Your words are still here.'); }
     return J({ text: t });
+  }
+  if (path == '/api/near' && m == 'POST') {
+    if (!on.near) stop(503, 'This isn’t switched on yet.'); const b = await body(r, 1e3), q = Object.hasOwn(NEAR, b.c) && NEAR[b.c]; if (!q) stop(400, 'We don’t have that one.');
+    const pl = str(b.place, 40).replace(/[^\p{L}\d ,.'’-]/gu, '').trim(); if (pl.length < 3) stop(400, 'Add your postal code or town first.');
+    await limit(env, 'nr' + ip, 60, 1440); await limit(env, 'nrd', +(env.NEAR_DAY || 300), 1440);
+    /* the first 1,000 a month are free, so it stops just short unless NEAR_CAP is raised. Google resets on Pacific time */
+    const mo = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(now()), h = await one(env, 'INSERT INTO hits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', 'nrm:' + mo, now() + 40 * 864e5); if (h.n > +(env.NEAR_CAP || 950)) stop(429, 'Use the map for now.');
+    const a = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GOOGLE_KEY, 'x-goog-fieldmask': 'places.displayName,places.shortFormattedAddress,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.rating,places.userRatingCount,places.businessStatus' }, body: JSON.stringify({ textQuery: `${q} near ${pl}, Canada`, regionCode: 'CA', languageCode: 'en', pageSize: 5 }) }), o = await a.json().catch(() => ({}));
+    if (!a.ok) { console.log('near', a.status, o.error?.status); stop(502, 'Use the map for now.'); }
+    const web = x => /^https?:\/\/[^\s"'<>]+$/.test(x || '') ? str(x, 400) : '';
+    return J({ L: (o.places || []).filter(x => x.displayName?.text && x.businessStatus != 'CLOSED_PERMANENTLY' && x.businessStatus != 'CLOSED_TEMPORARILY' && web(x.googleMapsUri)).slice(0, 4).map(x => ({ n: str(x.displayName.text, 90), a: str(x.shortFormattedAddress, 120), p: /^[\d ()+.x-]{7,25}$/.test(x.nationalPhoneNumber || '') ? x.nationalPhoneNumber : '', u: web(x.websiteUri), m: web(x.googleMapsUri), r: +x.rating || 0, c: +x.userRatingCount || 0 })) });
   }
   if (path == '/api/shops' && m == 'POST') {
     if (!on.write) stop(503, 'This isn’t switched on yet. The map below still works.'); if (!u?.email) stop(401, 'Save your place first, then we’ll look.');

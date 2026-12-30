@@ -21,6 +21,8 @@ In the project, open **Settings**, then **Variables and Secrets**. Add these one
 | `STRIPE_KEY` (secret) | Takes payments. Use the test key first (`sk_test_`) | Stripe, Developers, API keys |
 | `STRIPE_WEBHOOK` (secret) | Lets Stripe tell us someone paid | Step 3 |
 | `ANTHROPIC_KEY` (secret) | Writes the drafts | Claude Console, API keys |
+| `GOOGLE_KEY` (secret) | Lists what’s near a postal code on Resources | Google Cloud, Places API (New), a key limited to that API |
+| `NEAR_CAP` | Lookups a month before it goes back to map links. Starts at 950, which is free | Leave it out until you want more |
 
 Each part stays politely switched off until its setting is there.
 
