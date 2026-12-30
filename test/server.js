@@ -10,6 +10,8 @@ export const mail = [], sess = {}; const real = globalThis.fetch, PORT = +(proce
 globalThis.fetch = async (u, o = {}) => {
   u = String(u); const j = (x, s = 200) => new Response(JSON.stringify(x), { status: s });
   if (u.startsWith('https://api.resend.com')) { mail.push(JSON.parse(o.body)); return j({ id: 'x' }); }
+  if (u.startsWith('https://api.anthropic.com') && /"web_search"/.test(o.body)) return j({ content: [{ type: 'text', text: 'Here you go. {"shops":[{"n":"Camrose Print Co","t":"Camrose","p":"780-555-0100","e":"Hello@camroseprint.test","u":"https://camroseprint.test/","s":"https://camroseprint.test/contact"},{"n":"Made Up Press","t":"Camrose","p":"","e":"guess@madeup.test","u":"https://madeup.test/","s":""}]}' }] });
+  if (u.startsWith('https://camroseprint.test')) return new Response('<a href="mailto:hello@camroseprint.test">Email</a>'); if (u.startsWith('https://madeup.test')) return new Response('<p>Call us</p>');
   if (u.startsWith('https://api.anthropic.com')) return j({ content: [{ type: 'text', text: 'Margaret Anne Doyle died at home in Camrose. She will be missed by everyone who sat at her table.' }] });
   if (u.startsWith('https://api.stripe.com/v1/checkout/sessions')) { if (o.method == 'POST') { const f = Object.fromEntries(new URLSearchParams(o.body)), id = 'cs_test' + Object.keys(sess).length; sess[id] = { id, payment_status: 'unpaid', payment_intent: 'pi_' + id, amount_total: +f['line_items[0][price_data][unit_amount]'], metadata: { app: f['metadata[app]'], day: f['metadata[day]'], pkg: f['metadata[pkg]'] }, ok: f.success_url }; return j({ id, url: `http://localhost:${PORT}/__pay/${id}` }); } return j(sess[u.split('/').at(-1)]); }
   return real(u, o);
