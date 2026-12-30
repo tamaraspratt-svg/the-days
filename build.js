@@ -34,6 +34,8 @@ r('<p class="note" style="max-width:none">Practice run. No money was taken.</p>'
 r('When The Days is live, your receipt comes by email, along with your link so you can get back in from any phone.', 'Your receipt’s on its way by email. To come back from any phone, choose “My account” and use ${esc(LV.email)}.');
 r('Practice run. Payments aren’t open yet, so you won’t be charged or asked for a card.', '${LV.on.pay?"You’ll pay on a secure page run by Stripe. We never see your card.":"Payments open soon. You won’t be charged today."}');
 r('<li>Sales tax is added for your province.</li>', '${LV.tax?"<li>Sales tax is added for your province.</li>":""}<li>Prices are in Canadian dollars.</li>'); r('It’s ${PKG[bs.k][0]}, $${due(bs.k)}, one time.\\n\\n(your payment link)', 'It’s ${PKG[bs.k][0]}, $${due(bs.k)}, one time, at ${location.host}.');
+r('In Canadian dollars. These prices are proposed, and nothing is for sale yet.', 'Prices are in Canadian dollars.');
+r('href="img/icon.png"', 'href="/img/icon.png"', 2);
 r('Prices are proposed, in Canadian dollars. Nothing is for sale yet.', 'Prices are in Canadian dollars. You pay once.');
 r('Buying isn’t open yet.', 'Gifts open soon.');
 // plain truth about what's on
