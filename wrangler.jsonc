@@ -6,6 +6,10 @@
   "d1_databases": [{ "binding": "DB", "database_name": "the-days" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "the-days-photos" }],
   "keep_vars": true,
+  "vars": {
+    "FROM": "The Days <hello@withlovethedays.com>",
+    "SITE": "https://the-days.tamaraspratt.workers.dev"
+  },
   "triggers": { "crons": ["0 13 * * *", "0 1 * * *"] },
   "observability": { "enabled": true }
 }
