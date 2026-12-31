@@ -45,7 +45,7 @@ rx(/<p>Prototype\. What you add stays in this browser[^<]*<\/p>/, '<p>Made with 
 r('The private link is added when The Days goes live.', '${S.slug?`Their page is open at <a href="/${S.slug}">${location.host}/${S.slug}</a>`:"Their link opens when you choose a package."}'); 
 r(' It goes live when The Days does.', '');
 r('They’ll send themselves when The Days is live. Until then, you can read them here or copy one into your own email.', 'They send themselves, to your email. You can stop them any time.');
-r('<option value="fam">Me and the family. The after ones only go to people who say yes</option>', '');
+
 r('This is a preview. Texts and emails start sending once The Days is live. For now, copy a notice into the family chat.', 'Texts aren’t part of this yet. If someone doesn’t use email, copy the notice into a text.');
 r('Everyone chooses a text, an email or both. They can answer right from there, and it shows up here.', 'Everyone you’ve sent a link by email gets it in their inbox. They answer on the family page, and it shows up here.');
 r('The family bulletin, with texts and emails, so you’re not chasing anyone', 'The family bulletin, by email, so you’re not chasing anyone');

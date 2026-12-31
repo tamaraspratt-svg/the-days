@@ -13,16 +13,16 @@ const lift = async () => {
   for (const [o, k, v] of L) { const b = await (await fetch(v)).blob(), src = await mk(LV.mode == 'fam' ? `/api/j/${LV.tok}/files` : `/api/days/${S.cid}/files/${'p-' + uid()}`, b); if (o[k] == v) o[k] = src; }
   return L.length;
 };
-const letters1 = () => { if (!S.a.date && !S.a.born) return []; const L = []; if (!S.em.stop) for (const x of EML) { if (S.em[x[0]] === 0) continue; const d = x[2](); if (d) try { L.push({ k: x[0], at: iso(d), subject: x[3](), body: emT(x[0]).split('\n\n').slice(1).join('\n\n') }); } catch { } } return L; };
+const letters1 = () => { const L = [], put = (k, d, x, b) => { if (d) try { L.push({ k, at: iso(d), subject: x(), body: b() }); } catch { } }; if (S.em.stop) return L; for (const x of emL()) if (S.em[x[0]] !== 0) { let d; try { d = x[2](); } catch { } put(d && x[7] ? x[0] + String(d.getFullYear() % 100).padStart(2, '0') : x[0], d, x[3], () => emR(x[0])); } if (S.em.to != 'me' && S.a.date) for (const x of FML) put(x[0], x[1](), x[2], () => x[3]().join('\n')); return L; };
 const push = async () => {
   if (LV.busy) { LV.again = 1; return; } if (LV.mode == 'guest' || (LV.mode == 'own' && !mineS())) return; LV.busy = 1; LV.again = 0; const who = S;
   try {
     if (LV.mode == 'own' && !S.cid) { const r = await net('/api/days', { b: { data: {} } }); who.cid = r.id; LV.base = {}; LV.ver = r.ver; keep0(); }
     if (await lift()) keep0();
-    const snap = lv_cln(who), p = diff(LV.base || {}, snap); if (LV.mode == 'fam') delete p.d;
-    if (Object.keys(p).length) {
+    const snap = lv_cln(who), p = diff(LV.base || {}, snap); if (LV.mode == 'fam') delete p.d; const ml = LV.mode == 'own' && S.pkg ? JSON.stringify(letters1()) : '';
+    if (Object.keys(p).length || ml != (LV.ml || '')) {
       const r = await net(LV.mode == 'fam' ? `/api/j/${LV.tok}/sync` : `/api/days/${who.cid}/sync`, { b: { ver: LV.ver, p, ...(LV.mode == 'own' ? { mail: letters1() } : {}) } });
-      if (S === who) { LV.ver = r.ver; LV.base = snap; if (LV.mode == 'own') meta(r); if (r.data) take(r); keep0(); keepB(); } LV.bad = 0;
+      LV.ml = ml; if (S === who) { LV.ver = r.ver; LV.base = snap; if (LV.mode == 'own') meta(r); if (r.data) take(r); keep0(); keepB(); } LV.bad = 0;
     }
   } catch (e) { LV.bad = (LV.bad || 0) + 1; if (LV.bad == 1) toast(e.off ? e.message : 'Not saved yet. We’ll keep trying.'); if (e.s == 404 && LV.mode == 'own') { delete who.cid; LV.base = null; } LV.again = 1; LV.t = setTimeout(push, Math.min(6e4, 4e3 * LV.bad)); LV.busy = 0; return; }
   LV.busy = 0; if (LV.again) LV.touch();
@@ -88,6 +88,7 @@ LV.orig = async (id, f) => { if (LV.mode != 'own' || S.ex || !f?.type || f.size 
 LV.get = async id => { if (LV.mode == 'guest' || !S.cid || S.ex) return null; try { const m = [...S.mem, ...S.wait].find(x => x.id == id), r = await fetch(m?.vs || `/f/${S.cid}/o-${id}`); return r.ok ? await r.blob() : null; } catch { return null; } };
 /* the family's links */
 const famL = async (p, send1) => { if (!await need('Save your place first', 'Then your family knows the link really came from you.')) return ''; await push(); const r = await net(`/api/days/${S.cid}/link`, { b: { pid: p.id, ...(send1 ? { send: 1, text: invT(p).replace(/ ?Accept here: .*$/s, '').trim() } : {}) } }); LV.lk[p.id] = r.url; return r.url; };
+sendPlan = async (to, text) => { try { if (!await need('Save your place first', 'Then they know it really came from you.')) return 'Save your place with an email first.'; await push(); await net(`/api/days/${S.cid}/plan`, { b: { to, text } }); return ''; } catch (e) { return e.message; } };
 sendPost = async (name, addr) => { try { await push(); await net(`/api/days/${S.cid}/post`, { b: { name, addr } }); return true; } catch (e) { toast(e.message); return false; } };
 Object.assign(D, {
   cdx: () => DLG.close(), cdb: () => { cd.v = cd.e; cd.e = ''; cdV(); }, cdo: () => need('Is that you?', 'Use the email the family has for you.'),
@@ -117,6 +118,7 @@ LV.ready = (async () => {
   if (LV.mode == 'guest') return guestOpen(); if (LV.mode == 'fam') { try { await net('/api/me').then(m => { LV.on = m.on; }); } catch { } return famOpen(); }
   const cs = new URLSearchParams(location.search).get('paid'); try { await load(); } catch { return; }
   if (cs) { history.replaceState(null, '', '/#buy'); try { bs = JSON.parse(sessionStorage.bs || '{}'); } catch { } for (const d of [S.cid, ...LV.days.map(x => x.id)].filter(Boolean)) try { const r = await net(`/api/days/${d}/paid`, { b: { cs } }); if (d == S.cid && r.pkg) { meta(r); bs.ok = 1; keep0(); break; } } catch { } }
+  if (new URLSearchParams(location.search).has('in')) { const h = location.hash; history.replaceState(null, '', '/' + h); if (!LV.email) need('Welcome back', 'Type the address our email came to, and we’ll send you a code.').then(k => { if (k && h) { location.hash = h; go(); } }); }
   go(); if (S.cid) guests().catch(() => { }); if (mineS()) LV.touch();
 })();
 setInterval(pull, 4e4); document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(LV.t); push(); } else pull(); }); addEventListener('online', () => push());
