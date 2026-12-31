@@ -1,0 +1,30 @@
+// Every public page has its own address, title and description. "live" pages need the app to draw them; the rest are made into plain pages by make-pages.py
+export const PAGES = {
+  how: ['/how-it-works', 'How it works | The Days', 'Tell us a little about them, look over what we make, and say yes. See how The Days helps a family plan a funeral or celebration of life, step by step.'],
+  work: ['/our-work', 'Our work: funeral programs, pages and signs | The Days', 'See a whole funeral as we’d make it: the webpage, the program, the welcome sign, the slideshow and the words.', 'live'],
+  packages: ['/pricing', 'Pricing: $99, $299 and $499, one time | The Days', 'Three packages, paid once, in Canadian dollars. The obituary, the articles and the first week checklist are free for everyone.'],
+  guides: ['/blog', 'Funeral planning help for families in Canada | The Days', 'Plain answers for the days after someone dies: how to write an obituary, what to do in the first 24 hours, funeral costs, slideshows, eulogies and more.'],
+  help: ['/resources', 'Funeral resources in Canada: government pages, helplines and print shops | The Days', 'Funeral homes, florists, churches, print shops and lawyers near you, with the government pages, helplines and grief support families in Canada ask for.'],
+  contact: ['/contact', 'Contact us | The Days', 'Ask a question about planning a funeral with The Days. A person reads every message and answers within a day.'],
+  chapters: ['/about', 'About us | The Days', 'Why The Days exists, and how we help families before, during and after a funeral.'],
+  promise: ['/our-promise', 'Our promise to families | The Days', 'What you can count on from The Days: one price, your family’s privacy, and nothing shared until you say yes.'],
+  together: ['/for-funeral-homes-and-clergy', 'For funeral homes, clergy and hospices | The Days', 'The Days works alongside funeral homes, clergy, hospices and celebrants. You take care of the service. We help the family with everything around it.'],
+  little: ['/when-its-your-child', 'When it’s your child, or your baby | The Days', 'Help with planning a funeral or memorial for a baby, a child or a teenager, with wording made for parents.'],
+  herstory: ['/sample-eulogy', 'A sample eulogy, start to finish | The Days', 'Read a full example eulogy for a mother and grandmother, and the story of her days, the way we’d write them for your family.'],
+  readings: ['/funeral-poems-and-readings', 'Funeral poems and readings, free to use and print | The Days', 'Poems, scripture and short readings for a funeral or celebration of life, for a mother, father, partner, friend or child. Free to read aloud and print.'],
+  playlists: ['/funeral-songs', 'Funeral songs and playlists | The Days', 'Songs for a funeral service, a slideshow or a celebration of life, grouped by the kind of person they were.', 'live'],
+  gifts: ['/sympathy-gifts', 'Sympathy gifts: what to give someone who’s grieving | The Days', 'Ideas for what to give a grieving family, chosen for who they are and who they lost.'],
+  shop: ['/memorial-table-supplies', 'What you need for a memorial table | The Days', 'Frames, candles, cloths and easels for a memorial table. What to borrow, and what to buy.'],
+};
+export const SLUG = {
+  now: 'what-to-do-when-someone-dies-in-canada', day: 'how-a-funeral-works', start: 'where-to-start-when-someone-dies', sister: 'losing-a-sister-or-brother', partner: 'losing-a-husband-wife-or-partner', parent: 'losing-your-mom-or-dad', friend: 'losing-a-friend', child: 'losing-a-child', kids: 'how-to-tell-children-someone-died',
+  words: 'how-to-write-a-eulogy', hard: 'grieving-a-complicated-relationship', helpers: 'what-to-say-and-bring-when-someone-dies', after: 'after-the-funeral-when-everyone-goes-home', gifts: 'what-to-give-someone-who-is-grieving', feel: 'is-my-grief-normal', inlaws: 'when-in-laws-have-funeral-opinions', family: 'siblings-disagree-about-funeral', sibs: 'talking-to-siblings-after-losing-one',
+  pay: 'who-to-pay-at-a-funeral', firsts: 'first-christmas-and-birthdays-after-a-death', things: 'what-to-do-with-their-belongings', going: 'what-to-wear-and-say-at-a-funeral', obit: 'how-to-write-an-obituary', show: 'how-many-photos-for-a-funeral-slideshow', progr: 'what-goes-in-a-funeral-program', obitsafe: 'what-to-leave-out-of-an-obituary',
+  cost: 'how-much-does-a-funeral-cost-in-canada', cantpay: 'help-paying-for-a-funeral-in-canada', owed: 'benefits-after-a-death-in-canada', paper: 'who-to-notify-when-someone-dies-in-canada', will: 'executor-duties-wills-and-probate', leave: 'bereavement-leave-in-canada', ashes: 'what-to-do-with-ashes', celeb: 'celebration-of-life-ideas', cath: 'planning-a-catholic-funeral', card: 'what-to-write-in-a-sympathy-card',
+  long: 'how-long-does-grief-last', brain: 'grief-brain-why-you-cant-think-straight', stone: 'choosing-a-headstone', tabl: 'what-to-put-on-a-memorial-table', fhw: 'what-does-a-funeral-home-do', far: 'planning-a-funeral-when-family-lives-far-apart', mom: 'what-to-do-when-a-parent-dies', when: 'how-soon-after-death-is-the-funeral', livef: 'how-to-livestream-a-funeral', webp: 'what-to-include-on-a-memorial-webpage',
+  jobs: 'sharing-funeral-jobs-with-family', bull: 'keeping-family-updated-about-a-funeral', updt: 'when-funeral-plans-change', stay: 'help-after-the-funeral', babyd: 'when-your-baby-has-died', childf: 'planning-a-funeral-for-a-child', teend: 'when-a-teenager-has-died', kidaft: 'after-a-childs-funeral',
+};
+export const WORKS = ['ruth', 'jordan', 'jill'];
+/* '#guide-obit' or '#packages' to its real address, and back again */
+export const pathOf = h => h == 'home' ? '/' : h.startsWith('guide-') ? SLUG[h.slice(6)] && '/blog/' + SLUG[h.slice(6)] : h.startsWith('work-') ? WORKS.includes(h.slice(5)) && '/our-work/' + h.slice(5) : PAGES[h]?.[0];
+export const hashOf = p => { for (const k in PAGES) if (PAGES[k][0] == p) return k; const m = /^\/(blog|our-work)\/([a-z0-9-]+)$/.exec(p); if (!m) return ''; if (m[1] == 'our-work') return WORKS.includes(m[2]) ? 'work-' + m[2] : ''; for (const k in SLUG) if (SLUG[k] == m[2]) return 'guide-' + k; return ''; };

@@ -1,5 +1,6 @@
 // Every email The Days sends wears this one design. Words come in as simple lines:
 //   @image|button words|where the button goes     "# " a small heading     "- " a list line     "> " words to borrow     "| when | what" a row     "* what | how | link words | https://" a reminder     "+ title | page" a link to one of our own pages
+import { pathOf } from './paths.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const PICS = { album: 'An album with old photos and a handwritten letter', back: 'The back of an old family photo', book: 'A linen book on a blanket, beside a cup of tea', candle: 'Three candles burning', card: 'Letters tied with a green ribbon', kitchen: 'Two women baking together', lake: 'Friends laughing in a lake', lawn: 'A grandfather and a little girl on the grass', note: 'A blank card and a pen', rose: 'A white rose', table: 'Family photos and candles on a table', tea: 'A cup of tea and a notebook', vase: 'White flowers in a stone vase', family: 'Three generations laughing' };
 const SER = "'Cormorant Garamond',Garamond,'Hoefler Text',Georgia,serif", BODY = "Georgia,'Times New Roman',serif", SANS = "'Helvetica Neue',Helvetica,Arial,sans-serif";
@@ -14,12 +15,12 @@ export const words = (t, S = '') => {
     if (l.startsWith('| ')) { if (li.length) end(); const i = l.indexOf(' | ', 2); tr.push(row(i < 0 ? '' : l.slice(2, i), i < 0 ? l.slice(2) : l.slice(i + 3))); continue; }
     end();
     if (l.startsWith('* ')) { const [a, b, w, u] = l.slice(2).split(' | '); o.push(`<p style="margin:0 0 20px"><strong style="color:#303f32">${esc(a)}</strong><br>${esc(b || '')}${/^https:\/\/[^\s"<>]+$/.test(u || '') ? ` <a href="${esc(u)}" style="color:#4a5b45">${esc(w || 'More')}</a>` : ''}</p>`); continue; }
-    if (l.startsWith('+ ')) { const [a, h] = l.slice(2).split(' | '); if (/^[a-z0-9-]{2,30}$/.test(h || '') && S) o.push(`<p style="margin:0 0 9px"><a href="${esc(S)}/#${h}" style="color:#4a5b45">${esc(a)}</a></p>`); continue; }
+    if (l.startsWith('+ ')) { const [a, h] = l.slice(2).split(' | '); if (/^[a-z0-9-]{2,30}$/.test(h || '') && S) o.push(`<p style="margin:0 0 9px"><a href="${esc(S + (pathOf(h) || '/#' + h))}" style="color:#4a5b45">${esc(a)}</a></p>`); continue; }
     o.push(l.startsWith('# ') ? `<h2 style="margin:30px 0 10px;font:500 25px/1.15 ${SER};color:#303f32">${esc(l.slice(2))}</h2>` : l.startsWith('> ') ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 20px"><tr><td bgcolor="#f1ebdd" style="background:#f1ebdd;padding:19px 22px;font:italic 19px/1.45 ${SER}">${esc(l.slice(2))}</td></tr></table>` : `<p style="${P}">${esc(l)}</p>`);
   }
   end(); return o.join('');
 };
-export const plain = (t, S = '') => String(t).split('\n').filter(l => !l.startsWith('@')).map(l => l.replace(/^[#>] /, '').replace(/^\| (.*?) \| /, '$1: ').replace(/^\* (.*?) \| (.*?) \| .*? ?\| ?(\S*)$/, (_, a, b, u) => `${a}. ${b}${u ? ' ' + u : ''}`).replace(/^\+ (.*?) \| (\S+)$/, (_, a, h) => `${a}: ${S}/#${h}`)).join('\n').trim();
+export const plain = (t, S = '') => String(t).split('\n').filter(l => !l.startsWith('@')).map(l => l.replace(/^[#>] /, '').replace(/^\| (.*?) \| /, '$1: ').replace(/^\* (.*?) \| (.*?) \| .*? ?\| ?(\S*)$/, (_, a, b, u) => `${a}. ${b}${u ? ' ' + u : ''}`).replace(/^\+ (.*?) \| (\S+)$/, (_, a, h) => `${a}: ${S}${pathOf(h) || '/#' + h}`)).join('\n').trim();
 /* the frame: logo, one quiet photo if there is one, the words, and who it's from */
 export function letter(inner, foot = '', o = {}) {
   const S = o.site || '', pic = PICS[o.img] && S ? `<tr><td><img src="${esc(S)}/img/em_${o.img}.jpg" width="600" alt="${esc(PICS[o.img])}" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>` : '';
@@ -28,7 +29,7 @@ export function letter(inner, foot = '', o = {}) {
 }
 /* turn a set of simple lines into the subject, the page and the plain copy */
 export function make({ site, subject, h, body, img, b, to, foot, pre, internal }) {
-  let t = String(body); const m = /^@([a-z]*)\|([^|\n]{0,60})\|([a-z0-9-]{0,30})\n+/.exec(t); if (m) { t = t.slice(m[0].length); img ??= m[1]; if (m[2]) { b ??= m[2]; to ??= `${site}/?in=1#${m[3]}`; } }
+  let t = String(body); const m = /^@([a-z]*)\|([^|\n]{0,60})\|([a-z0-9-]{0,30})\n+/.exec(t); if (m) { t = t.slice(m[0].length); img ??= m[1]; if (m[2]) { b ??= m[2]; to ??= site + (pathOf(m[3]) || '/?in=1#' + m[3]); } }
   const first = plain(t).split('\n').filter(l => l && !/^(Dear .*|Hello.*),$/.test(l))[0] || '';
   return { subject, html: letter(words(t, site) + (b && to ? btn(to, b) : ''), foot, { site, img, h: h ?? subject, title: subject, pre: pre || first.slice(0, 120), in: internal }), text: `${plain(t, site)}${b && to ? `\n\n${b}: ${to}` : ''}${internal ? '' : '\n\nwith love, The Days'}` };
 }

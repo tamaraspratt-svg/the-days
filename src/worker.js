@@ -2,6 +2,7 @@
 // No outside packages. Every secret lives in Cloudflare, never in this code.
 import { apply, isO } from './shared.js';
 import { letter, make } from './mail.js';
+import { PAGES, WORKS, hashOf } from './paths.js';
 
 /* everything meant for us lands here, unless HELP_TO says otherwise */
 const help = env => env.HELP_TO || 'hello@withlovethedays.com', cad = c => `$${(c / 100).toFixed(2)}`;
@@ -10,7 +11,7 @@ const PKG = { page: ['Their Page', 9900, 1], day: ['The Day', 29900, 2], story: 
 const rank = p => PKG[p]?.[2] || 0;
 const DAY = 864e5, now = () => Date.now();
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/wav': 'wav', 'audio/aac': 'aac', 'audio/webm': 'weba' };
-const RESERVED = new Set(['api', 'f', 'j', 'stop', 'off', 'img', 'admin', 'the-days', 'login', 'about', 'blog', 'help', 'pricing', 'privacy', 'terms']);
+const RESERVED = new Set(['api', 'f', 'j', 'stop', 'off', 'img', 'admin', 'the-days', 'login', 'about', 'blog', 'help', 'pricing', 'privacy', 'terms', 'css', 'sitemap', 'robots', ...Object.values(PAGES).map(x => x[0].slice(1))]);
 const OFF = 'That part isn’t switched on yet.';
 // A family member can help with nearly everything, but never these.
 const OWNER_ONLY = ['pkg', 'fam', 'me', 'em', 'mn', 'pg', 'pe', 'ws', 'nx', 'a', 'cid', 'ct', 'up'];
@@ -486,7 +487,7 @@ async function api(env, r, path) {
     if (P[2] == 'sync' && m == 'POST') {
       const b = await body(r), q = isO(b.p) ? b.p : {}, self = q.a?.fam?.up?.find?.(y => y?.id == p.id), ok = only ? { a: q.a?.wait ? { wait: { up: (q.a.wait.up || []).slice(0, 30) } } : undefined } : q;
       for (const k of OWNER_ONLY) { for (const z of ['s', 'o', 'a']) if (ok[z]) delete ok[z][k]; if (ok.d) ok.d = ok.d.filter(y => y != k); }
-      const w = await save(env, d.id, s0 => { const t = apply(ok, s0), y = t.fam?.find(z => z.id == p.id); if (y && (b.joined || self)) t.fam = t.fam.map(z => z.id == p.id ? { ...z, ...(b.joined ? { st: 'yes' } : {}), ...(self && ['email', 'text', 'both', 'none', ''].includes(self.al) ? { al: self.al } : {}) } : z); return t; });
+      const w = await save(env, d.id, s0 => { const t = apply(ok, s0), y = t.fam?.find(z => z.id == p.id); if (y && (b.joined || self)) t.fam = t.fam.map(z => z.id == p.id ? { ...z, ...(b.joined ? { st: 'yes' } : {}), ...(self && ['email', 'day', 'off'].includes(self.al) ? { al: self.al } : {}) } : z); return t; });
       return J({ ver: w.ver, ...(w.prev != b.ver ? { data: view(w.data, d) } : {}) });
     }
   }
@@ -494,10 +495,19 @@ async function api(env, r, path) {
 }
 
 const SEC = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', 'strict-transport-security': 'max-age=31536000', 'permissions-policy': 'camera=(), geolocation=(), microphone=()', 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' data: blob: https://itunes.apple.com https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" };
+const robots = r => new URL(r.url).host.endsWith('.workers.dev') ? { 'x-robots-tag': 'noindex' } : {}; // the test address stays out of search
+const HTML = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEC };
+/* the plain public pages: articles, pricing, resources and the rest */
+async function plainPage(env, r, p) {
+  const S = esc(site(env, r).replace(/\/$/, '')), h = hashOf(p), P = PAGES[h] || (h.startsWith('work-') && PAGES.work), get = f => env.ASSETS.fetch(new Request(new URL(f, r.url)));
+  if (P?.[3]) { const n = h.startsWith('work-') ? h[5].toUpperCase() + h.slice(6) : '', T = n ? `${n}, a day by The Days` : P[1]; let t = await (await get('/')).text();
+    t = t.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(T)}</title>`).replace(/(id="mds" content=")[^"]*/, (_, a) => a + esc(P[2])).replace('__SITE__/">', () => `${S}${p}">`).replace(/(id="ogt" content=")[^"]*/, (_, a) => a + esc(T)); return new Response(t.replaceAll('__SITE__', S), { headers: { ...HTML, ...robots(r) } }); }
+  const a = await get(h == 'guides' ? '/blog-home' : h ? p : '/404'), t = await a.text(); return new Response(t.replaceAll('__SITE__', S), { status: h ? 200 : 404, headers: { ...HTML, ...(h ? robots(r) : { 'x-robots-tag': 'noindex' }) } });
+}
 async function page(env, r, slug, fam) {
-  const a = await env.ASSETS.fetch(new Request(new URL('/', r.url), { headers: { accept: 'text/html' } })); if (!slug && !fam) return new Response(a.body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEC, ...(new URL(r.url).host.endsWith('.workers.dev') ? { 'x-robots-tag': 'noindex' } : {}) } }); let t = await a.text(), code = 200, name = '';
+  const a = await env.ASSETS.fetch(new Request(new URL('/', r.url), { headers: { accept: 'text/html' } })); let t = (await a.text()).replaceAll('__SITE__', site(env, r).replace(/\/$/, '')), code = 200, name = '';
   if (slug) { const d = await one(env, 'SELECT id,data,cast(live as int) live FROM days WHERE slug=? AND live=1', slug); if (d) { const s = JSON.parse(d.data); if (s.pg?.vis != 'fam') { name = str(s.a?.name || s.a?.known, 90); const src = s.mem?.find(m => m.id == s.cover)?.src || s.mem?.find(m => m.src && !m.vid)?.src || ''; const meta = `<meta property="og:title" content="${esc(name)}"><meta property="og:description" content="Photos, stories and the details of the day.">${src.startsWith('/f/') ? `<meta property="og:image" content="${esc(site(env, r) + src)}">` : ''}`; t = t.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(name)}</title>${meta}`); } } else code = 404; }
-  const h = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEC }; if (slug || fam) h['x-robots-tag'] = 'noindex'; if (fam) h['referrer-policy'] = 'no-referrer';
+  const h = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...SEC }; if (slug || fam) { h['x-robots-tag'] = 'noindex'; t = t.replace(/<link rel="canonical"[^>]*>\n?/, ''); } else Object.assign(h, robots(r)); if (fam) h['referrer-policy'] = 'no-referrer';
   return new Response(t, { status: code, headers: h });
 }
 export default {
@@ -507,6 +517,9 @@ export default {
     if (env.SITE && r.method == 'GET' && /^(www\.)?withlovethedays\.(com|ca)$/.test(host) && host != new URL(env.SITE).host) return Response.redirect(env.SITE.replace(/\/$/, '') + p + search, 301);
     try {
       if (p == '/') return page(env, r);
+      if (p == '/robots.txt') return new Response(`User-agent: *\nDisallow: /api/\nDisallow: /f/\nDisallow: /j/\nDisallow: /stop/\nDisallow: /off/\n\nSitemap: ${site(env, r)}/sitemap.xml\n`, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+      if (p == '/sitemap.xml') return new Response((await (await env.ASSETS.fetch(new Request(new URL('/sitemap.xml', r.url)))).text()).replaceAll('__SITE__', site(env, r)), { headers: { 'content-type': 'application/xml; charset=utf-8' } });
+      if (r.method == 'GET' || r.method == 'HEAD') { if (p.length > 1 && p.endsWith('/') && hashOf(p.slice(0, -1))) return Response.redirect(new URL(p.slice(0, -1) + search, r.url), 301); if (hashOf(p) || p.startsWith('/blog/') || p.startsWith('/our-work/')) return plainPage(env, r, p); }
       await init(env);
       if (p.startsWith('/api/')) return await api(env, r, p);
       const f = /^\/f\/(\w+)\/([\w-]+)$/.exec(p); if (f) return await serve(env, r, f[1], f[2]);
@@ -519,7 +532,7 @@ export default {
         return new Response(letter('<p style="margin:0">We won’t send any more. Their page is right where you left it.</p>', '', o('Done')), H);
       }
       const s = /^\/([a-z0-9][a-z0-9-]{1,69})\/?$/i.exec(p); if (s && !RESERVED.has(s[1].toLowerCase())) return page(env, r, s[1].toLowerCase());
-      return env.ASSETS.fetch(r);
+      const z = await env.ASSETS.fetch(r); return z.status == 404 && r.method == 'GET' && !p.startsWith('/img/') ? plainPage(env, r, '/404') : z;
     } catch (e) {
       if (e instanceof Stop) return p.startsWith('/api/') || p.startsWith('/f/') ? J({ error: e.message }, e.s) : new Response('Not found', { status: e.s });
       console.log('error', p.replace(/[0-9a-f]{40}/, '…'), e?.message); return J({ error: 'Something went wrong on our side. What you’ve made is safe. Try once more.' }, 500);

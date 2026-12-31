@@ -56,9 +56,17 @@ r('Copied. Your link is added once The Days is live', 'Copied'); r("lk0='(your p
 r('There isn’t room on this device to keep both in the prototype', 'There isn’t room on this device for both. Sign in first, then try again');
 // account, at the bottom of "All your days"
 r('data-a="tlc">Copy the message</button></div>`:\'\'}`}', 'data-a="tlc">Copy the message</button></div>`:""}${S.ex?"":`<div style="margin-top:44px;border-top:1px solid var(--line);padding-top:16px"><p class="s">${LV.email?`Signed in as ${esc(LV.email)}.`:"You haven’t saved your place yet."}</p><div class="row">${LV.email?`<button class="t" data-a="out">Sign out</button>`:`<button class="t" data-a="svp">Save your place</button>`}<button class="t" data-a="wipe">Delete ${esc(dyN(S))} and everything in it</button></div></div>`}`}'); r('(your link)`};', '${location.origin}`};');
+// real addresses
+const { PAGES, SLUG, pathOf } = await import('./src/paths.js'); const pth = fs.readFileSync(new URL('./src/paths.js', import.meta.url), 'utf8').replace(/export /g, '');
+s = s.replace(/href="#(guide-[a-z]+|work-[a-z]+|[a-z]+)"/g, (m, h) => { const p = h != 'home' && pathOf(h); if (h.startsWith('guide-') && !p) miss.push(['an article with no address', h]); return p ? `href="${p}"` : m; });
+s = s.replace(/href="#guide-\$\{([^}]+)\}"/g, 'href="/blog/${SLUG[$1]}"').replace(/href="#work-\$\{([^}]+)\}"/g, 'href="/our-work/${$1}"');
+for (const k of new Set([...s.matchAll(/(?:^|[,{]|\n)([a-z]+):\{t:['`"][^\n]{0,400}?,b:`/gm)].map(x => x[1]))) if (!SLUG[k]) miss.push(['an article with no address in src/paths.js', k]);
+r("const cur=()=>{const h=location.hash.slice(1);", "const rt=()=>location.hash.slice(1)||(LV.mode=='own'?hashOf(location.pathname):''),cur=()=>{const h=rt();"); r('const k=location.hash.slice(7),g=GD[k];', 'const k=rt().slice(6),g=GD[k];'); r('const k=location.hash.slice(6);return WKD', 'const k=rt().slice(5);return WKD');
+r("a.hash=='#'+v||v=='read'&&a.hash=='#guides'||['gifts','readings','playlists','wishes','shop'].includes(v)&&a.hash=='#help'?", "(w=>w==v||v=='read'&&w=='guides'||['gifts','readings','playlists','wishes','shop'].includes(v)&&w=='help')(a.hash.slice(1)||hashOf(a.pathname))?");
+{ const a = 'const $=i=>document.getElementById(i),esc='; if (s.split(a).length != 2) miss.push(['start of the script', a]); s = s.replace(a, () => pth + a); } r('<title>The Days</title>', '<title>The Days | Funeral planning help for families in Canada</title>\n<link rel="canonical" id="cnl" href="__SITE__/">\n<meta property="og:site_name" content="The Days">\n<meta property="og:title" id="ogt" content="The Days">\n<meta property="og:image" content="__SITE__/img/letters.jpg">');
 // the connection
 const sh = fs.readFileSync(new URL('./src/shared.js', import.meta.url), 'utf8').replace(/export /g, ''), cl = fs.readFileSync(new URL('./src/cloud.js', import.meta.url), 'utf8').replace('//SHARED//', () => sh);
-r("addEventListener('hashchange',go);go();", "\0"); s = s.replace('\0', () => cl + "\naddEventListener('hashchange',go);if(LV.mode=='own')go();");
+r("addEventListener('hashchange',go);go();", "\0"); s = s.replace('\0', () => cl + "\naddEventListener('hashchange',goto1);addEventListener('popstate',goto1);if(LV.mode=='own')goto1();");
 s = s.replace(/(["'(`=])img\//g, '$1/img/');
 { const h = s.replace(/<script[^>]*>[^]*?<\/script>/g, ''), k = h.indexOf('${'); if (k > -1) miss.push(['code showing on the page', h.slice(k - 60, k + 90)]); }
 if (miss.length) { console.error('These lines changed in the prototype, so check them:'); for (const m of miss) console.error(' ', m); process.exitCode = 1; }

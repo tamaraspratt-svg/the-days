@@ -1,9 +1,19 @@
 /* ---------- the live site: accounts, saving, guests, family links, paying ---------- */
 //SHARED//
 const LV = { on: {}, email: '', days: [], base: null, ver: 0, busy: 0, t: 0, path: location.pathname.replace(/^\/|\/$/g, ''), mode: 'own', lk: {}, ready: null };
-{ const j = /^j\/([0-9a-f]{40})$/.exec(LV.path); if (j) { LV.mode = 'fam'; LV.tok = j[1]; } else if (/^[a-z0-9][a-z0-9-]{1,69}$/i.test(LV.path) && LV.path != 'index.html') LV.mode = 'guest'; }
+{ const j = /^j\/([0-9a-f]{40})$/.exec(LV.path); if (j) { LV.mode = 'fam'; LV.tok = j[1]; } else if (/^[a-z0-9][a-z0-9-]{1,69}$/i.test(LV.path) && !hashOf('/' + LV.path) && LV.path != 'index.html') LV.mode = 'guest'; }
 const LOCAL = ['gid', 'openg', 'ex', 'cid', 'pkg', 'ct', 'did', 'slug'], lv_cln = s => { const o = JSON.parse(JSON.stringify(s)); for (const k of LOCAL) delete o[k]; return o; };
 const net = async (path, o = {}) => { let r; try { r = await fetch(path, { method: o.m || (o.b || o.raw ? 'POST' : 'GET'), headers: { 'x-days': '1', ...(o.type ? { 'content-type': o.type } : o.b ? { 'content-type': 'application/json' } : {}) }, body: o.raw || (o.b && JSON.stringify(o.b)) }); } catch { const e = new Error('We can’t reach the internet right now. What you’ve made is saved on this phone.'); e.off = 1; throw e; } const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'That didn’t work. Try once more.'); e.s = r.status; e.j = j; throw e; } return j; };
+/* the address bar always shows the page's real address, so it can be shared, saved and found */
+const goto1 = () => { if (LV.mode == 'own' && location.href == LV.at) return; go(); addr(); }, addr = () => {
+  if (LV.mode != 'own') return; const h = rt() || 'home', p = pathOf(h), v = cur(), P = PAGES[v], want = p || '/' + location.search + '#' + h;
+  if (location.pathname + (p ? '' : location.search) + location.hash != want) history.replaceState(null, '', want); LV.at = location.href;
+  if (P) { if (v != 'work' || h == 'work') document.title = P[1]; $('mds').content = P[2]; } else if (v == 'home') document.title = 'The Days | Funeral planning help for families in Canada';
+  $('cnl').href = location.origin + (p || '/'); $('ogt').content = document.title;
+};
+document.addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (!a || e.defaultPrevented || LV.mode != 'own' || a.target || a.origin != location.origin || a.hash || e.metaKey || e.ctrlKey || e.shiftKey || e.button || !hashOf(a.pathname)) return; e.preventDefault(); if (a.pathname != location.pathname || location.hash) history.pushState(null, '', a.pathname); LV.at = ''; goto1(); });
+/* a tap on one of the plain pages that needs the app: finish it here */
+const carry = () => { let o; try { o = JSON.parse(sessionStorage.carry || 'null'); sessionStorage.removeItem('carry'); } catch { } if (!o) return; for (const k in o.v) { const e = $(k); if (e && o.v[k] !== '') { if (e.type == 'checkbox') e.checked = o.v[k]; else e.value = o.v[k]; } } if (o.y) scrollTo(0, o.y); const e = o.f ? $(o.f) : o.ch ? $(o.ch) : document.querySelectorAll(o.q)[o.n]; if (o.f) e?.requestSubmit(); else if (o.ch) e?.dispatchEvent(new Event('change', { bubbles: true })); else e?.click(); };
 const mineS = () => !S.ex && (S.a.name || S.a.known || S.mem.length), typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || document.querySelector('dialog[open]');
 const redraw = () => { if (!typing()) { const y = scrollY; try { V[cur()](); if (document.body.classList.contains('plan')) side(); } catch { } scrollTo(0, y); } };
 const mk = async (path, blob) => (await net(path, { m: 'PUT', raw: blob, type: blob.type || 'image/jpeg' })).src;
@@ -118,7 +128,7 @@ LV.ready = (async () => {
   if (LV.mode == 'guest') return guestOpen(); if (LV.mode == 'fam') { try { await net('/api/me').then(m => { LV.on = m.on; }); } catch { } return famOpen(); }
   const cs = new URLSearchParams(location.search).get('paid'); try { await load(); } catch { return; }
   if (cs) { history.replaceState(null, '', '/#buy'); try { bs = JSON.parse(sessionStorage.bs || '{}'); } catch { } for (const d of [S.cid, ...LV.days.map(x => x.id)].filter(Boolean)) try { const r = await net(`/api/days/${d}/paid`, { b: { cs } }); if (d == S.cid && r.pkg) { meta(r); bs.ok = 1; keep0(); break; } } catch { } }
-  if (new URLSearchParams(location.search).has('in')) { const h = location.hash; history.replaceState(null, '', '/' + h); if (!LV.email) need('Welcome back', 'Type the address our email came to, and we’ll send you a code.').then(k => { if (k && h) { location.hash = h; go(); } }); }
-  go(); if (S.cid) guests().catch(() => { }); if (mineS()) LV.touch();
+  if (new URLSearchParams(location.search).has('in')) { const h = location.hash; history.replaceState(null, '', '/' + h); if (!LV.email) need('Welcome back', 'Type the address our email came to, and we’ll send you a code.').then(k => { if (k && h) { location.hash = h; } }); }
+  LV.at = ''; goto1(); carry(); if (S.cid) guests().catch(() => { }); if (mineS()) LV.touch();
 })();
 setInterval(pull, 4e4); document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(LV.t); push(); } else pull(); }); addEventListener('online', () => push());

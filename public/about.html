@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>About us | The Days</title>
+<meta name="description" content="Why The Days exists, and how we help families before, during and after a funeral.">
+<link rel="canonical" href="__SITE__/about">
+<meta property="og:type" content="website"><meta property="og:site_name" content="The Days"><meta property="og:title" content="About us | The Days"><meta property="og:description" content="Why The Days exists, and how we help families before, during and after a funeral."><meta property="og:url" content="__SITE__/about"><meta property="og:image" content="__SITE__/img/letters.jpg"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/img/icon.png"><link rel="apple-touch-icon" href="/img/icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400&family=Caveat:wght@400;500&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Mrs+Saint+Delafield&family=DM+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/css/site.css?v=36c7ed5a">
+
+</head>
+<body data-v="chapters">
+<header class="w" id="hdr"><div class="top"><a href="/" aria-label="The Days, home"><span class="lg"></span></a><nav id="mn" aria-label="Main"><a href="/#signin">Family sign-in</a><a href="/how-it-works">How it works</a><a href="/our-work">Our work</a><a href="/pricing">Pricing</a><a href="/blog">Blog</a><a href="/resources">Resources</a><a href="/contact">Need help?</a></nav><a class="b" href="/#start" data-a="fresh" id="sth">Begin</a><button class="b q" id="mb" aria-expanded="false" aria-controls="mn">Menu</button></div>
+</header>
+<main>
+<section id="v-chapters"><div class="why"><h1>Why we exist</h1><p>The Days was built around a simple belief: no family should spend their final moments of saying goodbye consumed by logistics, decisions and endless <span style="white-space:nowrap">to-do</span> lists.</p><p>We believe a meaningful farewell should be accessible to everyone. That remembering someone beautifully shouldn’t depend on how much money you have, how creative you are, or how much time you can find.</p><p class="whb">There are things we cannot make easier. But there are things we can take off your hands.</p><p>That’s why we’re here.</p><div class="whs"><span class="hand">With love,</span><span class="lg" style="width:clamp(190px,22vw,260px)" role="img" aria-label="The Days"></span></div></div></section>
+</main>
+<footer class="ft"><div class="w"><span class="row" style="gap:12px;--c:#f7f3e9"><span class="hand" style="font-size:30px">with love,</span><span class="lg" style="width:150px" role="img" aria-label="the days."></span></span><p>Made with care in Alberta, Canada. <a href="/privacy">Privacy</a>. <a href="/terms">Terms</a>.</p><span class="row"><a href="/our-work">Our work</a><a href="/blog">Blog</a><a href="/resources">Resources</a><a href="/pricing">Pricing</a><a href="/about">About us</a><a href="/our-promise">Our promise</a><a href="/for-funeral-homes-and-clergy">For those who care for families</a><a href="/contact">Contact us</a></span></div></footer>
+<div id="toast" role="status" hidden></div>
+<script>
+const $=s=>document.querySelector(s),mb=$('#mb');mb.onclick=()=>mb.setAttribute('aria-expanded',$('#mn').classList.toggle('on'));
+let own=0;try{const s=JSON.parse(localStorage.thedays1||'{}');own=!s.ex&&(s.a?.name||s.a?.known)}catch{}if(own)$('#sth').textContent='My account';
+const V=document.body.dataset.v,go=o=>{o.v={};document.querySelectorAll('main input[id],main select[id],main textarea[id]').forEach(e=>o.v[e.id]=e.type=='checkbox'?e.checked:e.value);o.y=scrollY;try{sessionStorage.carry=JSON.stringify(o)}catch{}location.href='/#'+V};
+const say=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;setTimeout(()=>t.hidden=true,3000)};
+document.addEventListener('click',e=>{const b=e.target.closest('main [data-a]');if(!b||b.tagName=='A')return;const a=b.dataset.a;if(a=='rgo')return document.getElementById(b.dataset.v)?.scrollIntoView({behavior:'smooth'});if(a=='cps')return navigator.clipboard.writeText(b.dataset.v).then(()=>say('Copied'),()=>say('Copying is blocked here. Press and hold the words to copy them.'));const q=`#v-${V} [data-a="${a}"]`;go({q,n:[...document.querySelectorAll(q)].indexOf(b)})});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id!='fnd')go({f:e.target.id})});
+document.addEventListener('change',e=>{if(e.target.matches('main select,main input[type=checkbox],main input[type=radio]')&&!e.target.closest('form'))go({ch:e.target.id})});
+const q=$('#blq');if(q){q.oninput=()=>{const w=q.value.toLowerCase().split(/\s+/).filter(x=>x.length>2),R=$('#blr');$('#gls').hidden=!!w.length;R.hidden=!w.length;if(!w.length)return;R.innerHTML='';let n=0;const T=a=>w.some(x=>a.textContent.toLowerCase().includes(x))?0:1;[...document.querySelectorAll('#gmore a')].filter(a=>w.every(x=>a.dataset.w.includes(x))).sort((a,b)=>T(a)-T(b)).forEach(a=>{R.append(a.cloneNode(true));n++});if(!n)R.textContent='Nothing matches that yet. Try one word, like “obituary” or “ashes.”'}}
+</script>
+</body>
+</html>

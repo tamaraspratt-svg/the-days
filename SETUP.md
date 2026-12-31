@@ -50,3 +50,5 @@ Copy its signing secret into `STRIPE_WEBHOOK`.
 
 ## Changing the site later
 `app/index.html` is the page. `node build.js` turns it into the live one in `public/`. `node test/server.js` runs a pretend copy, and `node test/check.js` tries to break into it.
+
+Public pages have real addresses, listed in `src/paths.js`. After changing an article or a public page, run `node build.js`, start the pretend copy, then run `python3 make-pages.py`. It remakes the plain pages and the sitemap. The test address stays out of Google. When withlovethedays.com is connected, change `SITE` in `wrangler.jsonc`, and every address, link and the sitemap follow.
