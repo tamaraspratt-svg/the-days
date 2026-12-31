@@ -174,6 +174,29 @@ async function settle(env, cs) { // safe to run twice
     await tell(env, `New purchase: ${PKG[pkg][0]}, ${cad(cs.amount_total || 0)}`, `${PKG[pkg][0]}, ${cad(cs.amount_total || 0)} CAD${d.pkg ? `\nMoved up from ${PKG[d.pkg][0]}` : ''}\n\nFor: ${who}\nBought by: ${str(s.me, 60) || 'no name'}, ${mail || 'no email'}\nThe day: ${s.a?.date || 'not set'}\nTheir page: ${env.SITE || ''}/${l?.slug || ''}\nStripe: ${cs.payment_intent || cs.id}\n\nReply to this email to write to them.`, isMail(mail) ? mail : undefined); }
   return true;
 }
+/* everything is free when the person was under 18. It opens by itself, with nothing to apply for, and closes again only if the age was a mistake */
+const under18 = s => {
+  const a = new Date(s?.a?.born || ''), b = new Date(s?.a?.died || '');
+  if (!isNaN(a) && !isNaN(b) && b >= a) { const y = new Date(a); y.setFullYear(y.getFullYear() + 18); return b < y; }
+  return s?.a?.st ? ['baby', 'child', 'teen'].includes(s.a.st) : s?.s?.rel == 'baby' || /^baby\b/i.test(s?.a?.name || '');
+};
+async function gift(env, u, d) {
+  let s; try { s = JSON.parse(d.data); } catch { return d; } const kid = under18(s), top = 'story';
+  if (kid) {
+    if (!u?.email || rank(d.pkg) >= rank(top)) return d;
+    if ((await one(env, "SELECT COUNT(*) n FROM orders o JOIN days x ON x.id=o.day WHERE x.uid=? AND o.status='gift' AND x.id!=?", d.uid, d.id)).n >= 4) return d;
+    const id = 'gift_' + d.id, fresh = (await run(env, "INSERT OR IGNORE INTO orders VALUES(?,?,?,0,'','gift',?)", id, d.id, top, now())).meta?.changes;
+    if (!fresh) await run(env, "UPDATE orders SET status='gift' WHERE id=?", id);
+    await run(env, 'UPDATE days SET pkg=? WHERE id=?', top, d.id); await goLive(env, d);
+    if (fresh) await tell(env, 'A child’s page is open, with nothing to pay', `Someone under 18 has died, so everything on this page is open for the family, at no cost.\n\nFor: ${str(s.a?.name || s.a?.known, 90) || 'no name yet'}\nStarted by: ${str(s.me, 60) || 'no name'}, ${u.email}\n\nThey haven’t been told about this email. If something looks wrong, reply to write to them.`, isMail(u.email) ? u.email : undefined);
+    return { ...d, ...(await one(env, 'SELECT pkg,slug,live FROM days WHERE id=?', d.id)) };
+  }
+  if (d.pkg == top && (await run(env, "UPDATE orders SET status='closed' WHERE day=? AND status='gift'", d.id)).meta?.changes) {
+    const best = (await all(env, "SELECT pkg FROM orders WHERE day=? AND status='paid'", d.id)).map(y => y.pkg).sort((a, b) => rank(b) - rank(a))[0] || '';
+    await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, d.id); return { ...d, pkg: best, live: best ? 1 : 0 };
+  }
+  return d;
+}
 async function hook(env, r) {
   if (!env.STRIPE_WEBHOOK) return J({ off: 1 }, 503);
   const raw = await r.text(), P = (r.headers.get('stripe-signature') || '').split(',').map(x => x.split('=')), t = P.find(x => x[0] == 't')?.[1], want = await mac(env.STRIPE_WEBHOOK, `${t}.${raw}`);
@@ -182,7 +205,7 @@ async function hook(env, r) {
   if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(e.type)) await settle(env, o);
   if (e.type == 'charge.refunded' && o.refunded) {
     const x = await one(env, 'SELECT * FROM orders WHERE pi=?', o.payment_intent || '-');
-    if (x) { if (x.status != 'refunded') await tell(env, `Refunded: ${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)}`, `${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)} CAD was refunded in full.\n\nStripe: ${x.pi}\n\nWhat came with it is closed now.`); await run(env, 'UPDATE orders SET status=? WHERE id=?', 'refunded', x.id); const L = await all(env, 'SELECT pkg FROM orders WHERE day=? AND status=?', x.day, 'paid'), best = L.map(y => y.pkg).sort((a, b) => rank(b) - rank(a))[0] || ''; await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, x.day); }
+    if (x) { if (x.status != 'refunded') await tell(env, `Refunded: ${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)}`, `${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)} CAD was refunded in full.\n\nStripe: ${x.pi}\n\nWhat came with it is closed now.`); await run(env, 'UPDATE orders SET status=? WHERE id=?', 'refunded', x.id); const L = await all(env, "SELECT pkg FROM orders WHERE day=? AND status IN('paid','gift')", x.day), best = L.map(y => y.pkg).sort((a, b) => rank(b) - rank(a))[0] || ''; await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, x.day); }
   }
   return J({ ok: 1 });
 }
@@ -271,7 +294,7 @@ async function api(env, r, path) {
     return J({ id: d, ver: 1 }, 200, h);
   }
   if (P[0] == 'days' && P[1]) {
-    const d = await mine(env, u, P[1]), out = x => ({ ver: x.ver, pkg: x.pkg, slug: x.slug, live: x.live });
+    let d = await mine(env, u, P[1]); if (P[2] != 'sync' && m != 'DELETE') d = await gift(env, u, d); const out = x => ({ ver: x.ver, pkg: x.pkg, slug: x.slug, live: x.live });
     if (!P[2] && m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J(out(d)) : J({ ...out(d), data: JSON.parse(d.data) });
     if (!P[2] && m == 'DELETE') {
       for (const f of await all(env, 'SELECT id FROM files WHERE day=?', d.id)) await env.FILES.delete(`${d.id}/${f.id}`);
@@ -280,7 +303,8 @@ async function api(env, r, path) {
     if (P[2] == 'sync' && m == 'POST') {
       const b = await body(r), p = isO(b.p) ? b.p : {}; for (const k of ['s', 'o', 'a']) if (p[k]) delete p[k].pkg;
       const w = await save(env, d.id, s => apply(p, s)); if (b.mail) await setMail(env, d.id, b.mail);
-      return J({ ...out(w), ...(w.prev != b.ver ? { data: w.data } : {}) });
+      const g = await gift(env, u, { ...d, ver: w.ver, pkg: w.pkg, slug: w.slug, live: w.live, data: JSON.stringify(w.data) });
+      return J({ ...out(g), ...(w.prev != b.ver ? { data: w.data } : {}) });
     }
     if (P[2] == 'files' && P[3] && m == 'PUT') { await limit(env, 'up' + u.id, 900, 60); return J({ src: await upload(env, r, d.id, P[3]) }); }
     if (P[2] == 'guest' && m == 'GET') return J({ items: (await all(env, 'SELECT * FROM guest WHERE day=? ORDER BY created LIMIT 200', d.id)).map(g => ({ id: g.id, kind: g.kind, ...JSON.parse(g.data) })) });
@@ -301,7 +325,7 @@ async function api(env, r, path) {
       return J({ sent: n });
     }
     if (P[2] == 'pay' && m == 'POST') {
-      if (!on.pay) stop(503, 'Payments aren’t open yet. Nothing was charged.'); if (!u.email) stop(401, 'Save your place first, so you never lose what you’ve paid for.');
+      if (!on.pay) stop(503, 'Payments aren’t open yet. Nothing was charged.'); if (!u.email) stop(401, 'Save your place first, so you never lose what you’ve paid for.'); if (under18(JSON.parse(d.data))) stop(400, 'There’s nothing to pay. Everything’s already open.');
       const k = (await body(r, 2e3)).pkg; if (!PKG[k] || rank(k) <= rank(d.pkg)) stop(400, 'You already have that one.'); const due = PKG[k][1] - (PKG[d.pkg]?.[1] || 0);
       const cs = await stripe(env, 'checkout/sessions', { mode: 'payment', customer_email: u.email, success_url: `${S}/?paid={CHECKOUT_SESSION_ID}#buy`, cancel_url: `${S}/#buy`, 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': 'cad', 'line_items[0][price_data][unit_amount]': due, 'line_items[0][price_data][product_data][name]': `The Days: ${PKG[k][0]}`, 'metadata[app]': 'thedays', 'metadata[day]': d.id, 'metadata[pkg]': k, 'payment_intent_data[metadata][day]': d.id, ...(env.STRIPE_TAX ? { 'automatic_tax[enabled]': 'true' } : {}) });
       return J({ url: cs.url });
