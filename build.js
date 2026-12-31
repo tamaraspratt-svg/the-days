@@ -39,6 +39,7 @@ r('In Canadian dollars. These prices are proposed, and nothing is for sale yet.'
 r('href="img/icon.png"', 'href="/img/icon.png"', 2);
 r('Prices are proposed, in Canadian dollars. Nothing is for sale yet.', 'Prices are in Canadian dollars. You pay once.');
 r('Buying isn’t open yet.', 'Gifts open soon.');
+r('The full details are in our terms and privacy policy.', 'The full details are in our <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.');
 // plain truth about what's on
 rx(/<p>Prototype\. What you add stays in this browser[^<]*<\/p>/, '<p>Made with care in Alberta, Canada. <a href="/privacy">Privacy</a>. <a href="/terms">Terms</a>.</p>');
 r('The private link is added when The Days goes live.', '${S.slug?`Their page is open at <a href="/${S.slug}">${location.host}/${S.slug}</a>`:"Their link opens when you choose a package."}'); 

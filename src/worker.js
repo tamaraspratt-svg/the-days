@@ -5,7 +5,7 @@ import { apply, isO } from './shared.js';
 /* everything meant for us lands here, unless HELP_TO says otherwise */
 const help = env => env.HELP_TO || 'hello@withlovethedays.com', cad = c => `$${(c / 100).toFixed(2)}`;
 const tell = (env, subject, text, reply) => send(env, { to: help(env), subject, text, reply, html: letter(textH(text)) }).catch(() => false);
-const PKG = { page: ['Their Page', 8900, 1], day: ['The Day', 24900, 2], story: ['The Whole Story', 44900, 3] };
+const PKG = { page: ['Their Page', 9900, 1], day: ['The Day', 29900, 2], story: ['The Whole Story', 49900, 3] };
 const rank = p => PKG[p]?.[2] || 0;
 const DAY = 864e5, now = () => Date.now();
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/wav': 'wav', 'audio/aac': 'aac', 'audio/webm': 'weba' };
