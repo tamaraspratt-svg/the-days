@@ -59,6 +59,7 @@ r('data-a="tlc">Copy the message</button></div>`:\'\'}`}', 'data-a="tlc">Copy th
 const sh = fs.readFileSync(new URL('./src/shared.js', import.meta.url), 'utf8').replace(/export /g, ''), cl = fs.readFileSync(new URL('./src/cloud.js', import.meta.url), 'utf8').replace('//SHARED//', () => sh);
 r("addEventListener('hashchange',go);go();", "\0"); s = s.replace('\0', () => cl + "\naddEventListener('hashchange',go);if(LV.mode=='own')go();");
 s = s.replace(/(["'(`=])img\//g, '$1/img/');
+{ const h = s.replace(/<script[^>]*>[^]*?<\/script>/g, ''), k = h.indexOf('${'); if (k > -1) miss.push(['code showing on the page', h.slice(k - 60, k + 90)]); }
 if (miss.length) { console.error('These lines changed in the prototype, so check them:'); for (const m of miss) console.error(' ', m); process.exitCode = 1; }
 fs.mkdirSync('public', { recursive: true }); fs.writeFileSync('public/index.html', s);
 const js = [...s.matchAll(/<script[^>]*>([^]*?)<\/script>/g)].at(-1)[1]; fs.writeFileSync('/tmp/live.js', js); console.log('built', Math.round(s.length / 1024), 'KB');
