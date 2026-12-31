@@ -63,7 +63,7 @@ def short(t, n=155):
     return t if len(t) <= n else t[:n].rsplit(' ', 1)[0].rstrip(',;:.') + '…'
 with sync_playwright() as p:
     b = p.chromium.launch(); g = b.new_context(viewport={'width': 1280, 'height': 900}).new_page(); er = []; g.on('pageerror', lambda e: er.append(str(e)[:200]))
-    g.route('**/fonts.g*/**', lambda r: r.abort()); g.goto(B + '/', wait_until='domcontentloaded'); g.wait_for_timeout(1500)
+    g.route('**/fonts.g*/**', lambda r: r.abort()); g.goto(B + '/?make', wait_until='domcontentloaded'); g.wait_for_timeout(1500)
     def at(h): g.evaluate("h=>location.hash=h", h); g.wait_for_timeout(120)
     at('guides'); css = g.evaluate("[...document.styleSheets].filter(s=>s.ownerNode.tagName=='STYLE').flatMap(s=>[...s.cssRules].map(r=>r.cssText)).join('\\n')"); css = re.sub(r'([^{}]*\bh2\b[^{}]*)\{', lambda m: m.group(1).rstrip() + ', ' + re.sub(r'\bh2\b', 'h1', m.group(1).strip()) + ' {', css); write('css/site.css', css)
     FONT = re.search(r'<link rel="stylesheet" href="https://fonts[^>]*>', open('public/index.html').read()).group(0)

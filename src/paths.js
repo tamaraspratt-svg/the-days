@@ -5,7 +5,7 @@ export const PAGES = {
   packages: ['/pricing', 'Pricing: $99, $299 and $499 | The Days', 'Three packages, paid once, in Canadian dollars. Their page stays up, with 14 months to add to it. The obituary, the articles and the first week checklist are free for everyone.'],
   guides: ['/blog', 'Funeral planning help for families in Canada | The Days', 'Plain answers for the days after someone dies: how to write an obituary, what to do in the first 24 hours, funeral costs, slideshows, eulogies and more.'],
   help: ['/resources', 'Funeral resources in Canada: government pages, helplines and print shops | The Days', 'Funeral homes, florists, churches, print shops and lawyers near you, with the government pages, helplines and grief support families in Canada ask for.'],
-  contact: ['/contact', 'Contact us | The Days', 'Ask a question about planning a funeral with The Days. A person reads every message and answers within a day.'],
+  contact: ['/contact', 'Contact us | The Days', 'Ask a question about planning a funeral with The Days. A person reads every message and answers within one business day.'],
   chapters: ['/about', 'About us | The Days', 'Why The Days exists, and how we help families before, during and after a funeral.'],
   promise: ['/our-promise', 'Our promise to families | The Days', 'What you can count on from The Days: clear prices, your family’s privacy, and nothing shared until you say yes.'],
   together: ['/for-funeral-homes-and-clergy', 'For funeral homes, clergy and hospices | The Days', 'The Days works alongside funeral homes, clergy, hospices and celebrants. You take care of the service. We help the family with everything around it.'],
