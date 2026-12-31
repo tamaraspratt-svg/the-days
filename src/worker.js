@@ -73,7 +73,7 @@ async function limit(env, k, n, mins) {
 /* what to ask Google for, the kind of place it has to be, names that count anyway, and names that never do */
 const NEAR = {
   pr: ['print shop', 'zz', /print|copy|staples|ups store|graphics|sign|reprograph|office/i, /cheque|\bcheck|3d|t-?shirt|apparel|embroid|screen ?print|label|packag|blueprint|toner|cartridge|\bink\b|finger ?print|tattoo|vinyl wrap|footprint|paw/i],
-  fh: ['funeral home', 'funeral_home', /funeral|cremat|memorial/i, /\bpets?\b|animal/i], fl: ['florist', 'florist', /flor|flower|bloom|petal/i, /wholesale/i],
+  fh: ['funeral home', 'funeral_home', /funeral|cremat|memorial/i, /\bpets?\b|animal/i], fl: ['florist', 'florist', /flor|flower|bloom|petal/i, /wholesale|safeway|sobeys|co-?op|walmart|superstore|costco|save.on|no frills|iga|metro\b|loblaw|grocer|dollar/i],
   ha: ['community hall', 'zz', /hall|communit|centre|center|legion|elks|club|lodge/i, /city hall|town hall|residence|student|school|college|university|dining|pool|billiard|night ?club|golf|fitness|health|medical|child/i],
   ch: ['church', 'church', /church|parish|cathedral|chapel|abbey/i, /funeral|thrift|chicken/i], ca: ['catering', 'zz', /cater|bak|deli|kitchen|caf|food|sandwich|bistro|restaurant|market/i, /equipment|supply|rental/i],
   sc: ['Service Canada', 'zz', /service canada/i, null], la: ['wills and estates lawyer', 'lawyer', /law|legal|barrister|solicitor|llp/i, /immigration|criminal|injury|paralegal|enforcement|bylaw|police/i],
@@ -580,7 +580,8 @@ async function api(env, r, path) {
       const a = await gplaces(env, 'places.displayName,places.shortFormattedAddress,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.rating,places.userRatingCount,places.businessStatus,places.location,places.types,places.addressComponents', { textQuery: ask, regionCode: 'CA', languageCode: 'en', pageSize: 20, rankPreference: 'DISTANCE', locationRestriction: { rectangle: box(at, km0) } }), o = await a.json().catch(() => ({}));
       if (!a.ok) { console.log('near', a.status, o.error?.status); if (L.length) break; stop(502, 'Use the map for now.'); }
       L = (o.places || []).filter(x => x.displayName?.text && x.businessStatus != 'CLOSED_PERMANENTLY' && x.businessStatus != 'CLOSED_TEMPORARILY' && web(x.googleMapsUri) && x.location && (x.addressComponents || []).some(c => c.shortText == 'CA' && c.types?.includes('country')))
-        .map(x => ({ x, km: apart(at, x.location) })).filter(({ x, km }) => km <= FAR && (!type || (x.types || []).includes(type) || ok?.test(x.displayName.text)) && !no?.test(x.displayName.text)).sort((a, b) => a.km - b.km);
+        .map(x => ({ x, km: apart(at, x.location) })).filter(({ x, km }) => km <= FAR && (ok?.test(x.displayName.text) || type && (x.types || []).includes(type) && x.userRatingCount >= 3) && !no?.test(x.displayName.text)).sort((a, b) => a.km - b.km);
+      L = L.filter(z => !L.some(w => w != z && z.x.nationalPhoneNumber && w.x.nationalPhoneNumber == z.x.nationalPhoneNumber && ((w.x.userRatingCount || 0) - (z.x.userRatingCount || 0) || L.indexOf(z) - L.indexOf(w)) > 0)); // one business, listed twice
       if (L.length >= 2) break;
     }
     const out = L.slice(0, L[1]?.km <= CLOSE ? 4 : 3).filter((z, i) => i < 2 || z.km <= CLOSE || L[1].km > CLOSE);
