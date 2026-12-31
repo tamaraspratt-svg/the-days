@@ -573,13 +573,17 @@ async function api(env, r, path) {
     await limit(env, 'nr' + ip, 60, 1440); await limit(env, 'nrd', +(env.NEAR_DAY || 300), 1440);
     /* the first 1,000 a month are free, so it stops just short unless NEAR_CAP is raised. Google resets on Pacific time */
     const mo = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(now()), at = await where(env, pl, mo); if (!at) stop(404, 'We couldn’t find that place. Check the postal code, or type the town and province.');
-    const h = await one(env, 'INSERT INTO hits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', 'nrm:' + mo, now() + 40 * 864e5); if (h.n > +(env.NEAR_CAP || 950)) stop(429, 'Use the map for now.');
-    const [ask, type, ok, no] = q, a = await gplaces(env, 'places.displayName,places.shortFormattedAddress,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.rating,places.userRatingCount,places.businessStatus,places.location,places.types,places.addressComponents', { textQuery: ask, regionCode: 'CA', languageCode: 'en', pageSize: 20, rankPreference: 'DISTANCE', locationRestriction: { rectangle: box(at, FAR) } }), o = await a.json().catch(() => ({}));
-    if (!a.ok) { console.log('near', a.status, o.error?.status); stop(502, 'Use the map for now.'); }
-    const web = x => /^https?:\/\/[^\s"'<>]+$/.test(x || '') ? str(x, 400) : '';
-    const L = (o.places || []).filter(x => x.displayName?.text && x.businessStatus != 'CLOSED_PERMANENTLY' && x.businessStatus != 'CLOSED_TEMPORARILY' && web(x.googleMapsUri) && x.location && (x.addressComponents || []).some(c => c.shortText == 'CA' && c.types?.includes('country')))
-      .map(x => ({ x, km: apart(at, x.location) })).filter(({ x, km }) => km <= FAR && (!type || (x.types || []).includes(type) || ok?.test(x.displayName.text)) && !no?.test(x.displayName.text)).sort((a, b) => a.km - b.km);
-    const by = L.filter(z => z.km <= CLOSE), out = by.length >= 2 ? by.slice(0, 4) : L.slice(0, 3);
+    const [ask, type, ok, no] = q, web = x => /^https?:\/\/[^\s"'<>]+$/.test(x || '') ? str(x, 400) : ''; let L = [];
+    /* close first. Google only sends 20, so one wide search would miss the shop down the street */
+    for (const km0 of [15, CLOSE, FAR]) {
+      const h = await one(env, 'INSERT INTO hits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', 'nrm:' + mo, now() + 40 * 864e5); if (h.n > +(env.NEAR_CAP || 950)) { if (L.length) break; stop(429, 'Use the map for now.'); }
+      const a = await gplaces(env, 'places.displayName,places.shortFormattedAddress,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.rating,places.userRatingCount,places.businessStatus,places.location,places.types,places.addressComponents', { textQuery: ask, regionCode: 'CA', languageCode: 'en', pageSize: 20, rankPreference: 'DISTANCE', locationRestriction: { rectangle: box(at, km0) } }), o = await a.json().catch(() => ({}));
+      if (!a.ok) { console.log('near', a.status, o.error?.status); if (L.length) break; stop(502, 'Use the map for now.'); }
+      L = (o.places || []).filter(x => x.displayName?.text && x.businessStatus != 'CLOSED_PERMANENTLY' && x.businessStatus != 'CLOSED_TEMPORARILY' && web(x.googleMapsUri) && x.location && (x.addressComponents || []).some(c => c.shortText == 'CA' && c.types?.includes('country')))
+        .map(x => ({ x, km: apart(at, x.location) })).filter(({ x, km }) => km <= FAR && (!type || (x.types || []).includes(type) || ok?.test(x.displayName.text)) && !no?.test(x.displayName.text)).sort((a, b) => a.km - b.km);
+      if (L.length >= 2) break;
+    }
+    const out = L.slice(0, L[1]?.km <= CLOSE ? 4 : 3).filter((z, i) => i < 2 || z.km <= CLOSE || L[1].km > CLOSE);
     return J({ far: out.some(z => z.km > CLOSE) ? FAR : 0, L: out.map(({ x, km }) => ({ n: str(x.displayName.text, 90), a: str(x.shortFormattedAddress, 120), k: km < 1 ? 1 : Math.round(km), p: /^[\d ()+.x-]{7,25}$/.test(x.nationalPhoneNumber || '') ? x.nationalPhoneNumber : '', u: web(x.websiteUri), m: web(x.googleMapsUri), r: +x.rating || 0, c: +x.userRatingCount || 0 })) });
   }
   if (path == '/api/shops' && m == 'POST') {
