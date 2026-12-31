@@ -218,7 +218,7 @@ ${from != null ? 'There’s nothing to pay.' : 'Your receipt comes from Stripe, 
 + Resources near you, and helplines | help`, foot: footer(env) }); };
 /* two emails for a gift: one for whoever bought it, and one they can forward as it is. Neither says what it cost */
 const giftUrl = (S, g) => `${S}/?code=${g.code}`, giftGives = p => p == 'page' ? 'a webpage for the person they’ve lost, with the obituary, everyone’s photos and stories, and a memorial card' : p == 'day' ? 'the obituary, the eulogy, the program, a webpage, and a plan for the day the whole family can see' : 'the obituary, the eulogy, the program, a webpage, the slideshow, a memory book ready to print, and a plan the whole family can see';
-const giftBuyer = (env, S, g) => make({ site: S, subject: `Your gift${g.who ? ` for ${g.who}` : ''} is ready to send`, h: 'Your gift is ready', body: `@card|See the gift card|give
+const giftBuyer = (env, S, g) => make({ site: S, subject: `Your gift${g.who ? ` for ${g.who}` : ''} is ready to send`, h: 'Your gift is ready', body: `@card||
 Thank you for doing this${g.who ? ` for ${g.who}` : ''}. The gift card is in a second email, so you can forward it just as it is.
 
 | Gift | ${PKG[g.pkg][0]}
@@ -236,8 +236,7 @@ If they don’t need it, or somebody’s already looked after it, tell us and we
 # Helpful links
 + What to say, and what to bring | guide-helpers
 + What to write in a sympathy card | guide-card`, foot: footer(env) });
-const giftCard = (env, S, g) => make({ site: S, subject: `${g.who ? `For ${g.who}` : 'A gift for your family'}${g.frm ? `, from ${g.frm}` : ''}`, h: g.who ? `For ${g.who}` : 'For your family', body: `@card|Open your gift|${giftUrl(S, g)}
-${g.frm ? `${g.frm[0].toUpperCase() + g.frm.slice(1)} has` : 'Someone has'} given your family The Days. It’s ${giftGives(g.pkg)}.
+const giftCard = (env, S, g) => make({ site: S, subject: `${g.who ? `For ${g.who}` : 'A gift for your family'}${g.frm ? `, from ${g.frm}` : ''}`, h: g.who ? `For ${g.who}` : 'For your family', img: 'card', b: 'Open your gift', to: giftUrl(S, g), body: `${g.frm ? `${g.frm[0].toUpperCase() + g.frm.slice(1)} has` : 'Someone has'} given your family The Days. It’s ${giftGives(g.pkg)}.
 
 It’s already paid for, and it doesn’t expire. You can open it now, later, or pass it to whoever’s doing the planning.
 
