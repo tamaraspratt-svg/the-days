@@ -31,7 +31,7 @@ globalThis.fetch = async (u, o = {}) => {
 export const env = { DB, FILES, ASSETS, RESEND_KEY: 'x', FROM: 'The Days <hello@example.com>', STRIPE_KEY: 'x', STRIPE_WEBHOOK: HK, ANTHROPIC_KEY: 'x', GOOGLE_KEY: 'x', HELP_TO: 'help@example.com', SITE: `http://localhost:${PORT}` };
 http.createServer(async (q, s) => {
   const B = []; for await (const c of q) B.push(c); const b = Buffer.concat(B), u = `http://localhost:${PORT}${q.url}`;
-  if (q.url == '/__mail') return s.end(JSON.stringify(mail)); if (q.url == '/__db') return s.end(JSON.stringify(Object.fromEntries(['days', 'files', 'mail', 'orders', 'msgs', 'guest', 'users', 'members'].map(t => [t, db.prepare(`SELECT * FROM ${t}`).all()]))));
+  if (q.url == '/__mail') return s.end(JSON.stringify(mail)); if (q.url == '/__db') return s.end(JSON.stringify(Object.fromEntries(['days', 'files', 'mail', 'orders', 'msgs', 'guest', 'users', 'members', 'keep'].map(t => [t, db.prepare(`SELECT * FROM ${t}`).all()]))));
   if (q.url.startsWith('/__post')) { return s.end(String(await post(env, +q.url.at(-1)))); }
   if (q.url.startsWith('/__sql')) { db.exec(decodeURIComponent(q.url.split('?')[1])); return s.end('ok'); }
   if (q.url.startsWith('/__pay/')) { const c = sess[q.url.split('/').at(-1)]; c.payment_status = 'paid'; s.writeHead(302, { location: c.ok.replace('{CHECKOUT_SESSION_ID}', c.id) }); return s.end(); }

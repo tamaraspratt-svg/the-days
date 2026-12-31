@@ -9,6 +9,13 @@ const help = env => env.HELP_TO || 'hello@withlovethedays.com', cad = c => `$${(
 const tell = (env, subject, body, reply) => send(env, { to: help(env), reply, ...make({ site: env.SITE, subject, body, internal: 1 }) }).catch(() => false);
 const PKG = { page: ['Their Page', 9900, 1], day: ['The Day', 29900, 2], story: ['The Whole Story', 49900, 3] };
 const rank = p => PKG[p]?.[2] || 0;
+/* a page is open for changes for its first 14 months. After that it stays up, and a year at a time opens it again */
+const YEAR = 3900, OPEN = 14, addM = (t, n) => { const d = new Date(t); d.setUTCMonth(d.getUTCMonth() + n); return +d; };
+const term = async (env, d) => { const k = d.pkg ? await one(env, 'SELECT until,n FROM keep WHERE day=?', d.id) : null; return { until: k?.until || 0, yr: k?.n || 0, shut: k && k.until < now() ? 1 : 0 }; };
+const CONTENT = new Set(['mem', 'words', 'a', 'sv', 'songs', 'story', 'style', 'stripe', 'cover', 'fx', 'fy', 'fz', 'look', 'lk', 'fl', 'snd', 'order', 'dx', 'up', 'lt', 'rdc', 'sp', 'items', 'box', 'iv', 'ivx']);
+const SHUT = 'Adding and changing is closed right now. Their page is still up, and a year opens it again.';
+/* while it's closed, things can still be taken off, and the family's own lists and settings still work */
+const still = p => { let cut = 0; const q = { ...p }; for (const z of ['s', 'o']) if (q[z]) { q[z] = { ...q[z] }; for (const k in q[z]) if (CONTENT.has(k)) { delete q[z][k]; cut = 1; } } if (q.d) q.d = q.d.filter(k => !CONTENT.has(k)); if (q.a) { q.a = { ...q.a }; for (const k in q.a) if (CONTENT.has(k)) { const { rm, up } = q.a[k]; if (up) { cut = 1; if (k == 'mem' && q.a.wait) delete q.a.wait; } if (rm) q.a[k] = { rm }; else delete q.a[k]; } } return [q, cut]; };
 const DAY = 864e5, now = () => Date.now();
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/heif': 'heif', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/wav': 'wav', 'audio/aac': 'aac', 'audio/webm': 'weba' };
 const RESERVED = new Set(['api', 'f', 'j', 'stop', 'off', 'img', 'admin', 'the-days', 'login', 'about', 'blog', 'help', 'pricing', 'privacy', 'terms', 'css', 'sitemap', 'robots', ...Object.values(PAGES).map(x => x[0].slice(1))]);
@@ -33,6 +40,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS mail_at ON mail(sent,at)',
   'CREATE TABLE IF NOT EXISTS dig(day TEXT,pid TEXT,t TEXT,at INTEGER)',
   'CREATE TABLE IF NOT EXISTS msgs(id TEXT PRIMARY KEY,uid TEXT,contact TEXT,body TEXT,created INTEGER)',
+  'CREATE TABLE IF NOT EXISTS keep(day TEXT PRIMARY KEY,until INTEGER,n INTEGER DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS hits(k TEXT PRIMARY KEY,n INTEGER,exp INTEGER)',
 ];
 let ready;
@@ -142,8 +150,29 @@ If you have a question, reply to this email. A person reads it, and answers with
 + How to write an obituary | guide-obit
 + What a funeral costs, and what to ask | guide-cost
 + Resources near you, and helplines | help`, foot: footer(env) });
-const INC = { page: ['Their webpage, with a private link that doesn’t expire', 'Everyone’s photos and stories in one place', 'The memorial card'], day: ['Their webpage, and everyone’s photos and stories', 'The eulogy, written with you', 'The program, the cards and the welcome sign', 'The print folder, with the emails to the print shop', 'The plan for the day, ready to hand to someone'], story: ['Everything in The Day', 'The slideshow, from your family’s photos', 'The memory book, ready to print', 'Photos sized for your frames', 'Letters from us through the first year, and on the days that matter after that'] };
-const bought = (env, S, n, pkg, amt, slug, s) => { const dt = /^\d{4}-\d\d-\d\d$/.test(s.a?.date || '') ? Math.round((new Date(s.a.date) - now()) / DAY) : null, N = n || 'them';
+const INC = { page: ['Their webpage, with its own private link', 'Everyone’s photos and stories in one place', 'The memorial card'], day: ['Their webpage, and everyone’s photos and stories', 'The eulogy, written with you', 'The program, the cards and the welcome sign', 'The print folder, with the emails to the print shop', 'The plan for the day, ready to hand to someone'], story: ['Everything in The Day', 'The slideshow, from your family’s photos', 'The memory book, ready to print', 'Photos sized for your frames', 'Letters from us through the first year'] };
+const dayL = t => new Date(t).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Edmonton' });
+const STAYS = n => `${n ? of(n).replace(/^./, x => x.toUpperCase()) : 'Their'} page stays up whether you renew or not. People can still visit, light a candle and download what’s there.`;
+const kept = (env, S, n, until, amt) => make({ site: S, subject: n ? `${of(n)} page is open for another year` : 'The page is open for another year', body: `@book|Open the page|memories
+You can add photos and stories, make changes, and print an updated copy of anything you’ve made.
+
+| Open until | ${dayL(until)}
+| Paid | ${cad(amt)} CAD
+| Renews by itself | No. We’ll write to you before then
+
+We’ll also remind you of ${n ? of(n) : 'their'} birthday, the anniversary, and any dates you’ve added.
+
+If this isn’t right for you, tell us within 30 days and we’ll give your money back.`, foot: footer(env) });
+const ending = (env, S, n, until, last) => make({ site: S, subject: last ? `A reminder: adding to ${n ? of(n) : 'the'} page closes ${dayL(until)}` : `Adding to ${n ? of(n) : 'the'} page closes ${dayL(until)}`, h: `Open until ${dayL(until)}`, body: `@note|Keep it open for a year|buy
+${STAYS(n)}
+
+After ${dayL(until)}, new photos, stories and changes will be closed. If there’s something you’ve been meaning to add, there’s still time.
+
+# If you’d like to keep it open
+It’s ${'$39'} for a year. That covers adding and changing things, and reminders on ${n ? of(n) : 'their'} birthday, the anniversary and any dates you’ve added.
+
+You won’t be charged unless you choose it. You can also leave it, and open it again any time later.${last ? '\n\nThis is the last reminder we’ll send about this.' : ''}`, foot: footer(env) });
+const bought = (env, S, n, pkg, amt, slug, s, until) => { const dt = /^\d{4}-\d\d-\d\d$/.test(s.a?.date || '') ? Math.round((new Date(s.a.date) - now()) / DAY) : null, N = n || 'them';
   return make({ site: S, subject: n ? `Everything’s open for ${n}` : 'Everything’s open now', body: `@${pkg == 'story' ? 'book' : 'card'}|Open your plan|plan
 Here’s what’s included, and a simple order to do it in.
 
@@ -156,16 +185,19 @@ ${dt != null && dt >= 0 && dt < 4 ? '\nSince the day is soon, we’d start with 
 # For your records
 | Package | ${PKG[pkg][0]}
 | Paid | ${cad(amt)} CAD, once
+| Open for changes until | ${dayL(until)}
 ${slug ? `| Their page | ${S.replace(/^https?:\/\//, '')}/${slug}\n` : ''}
+${STAYS(n)} After ${dayL(until)}, adding and changing closes, unless you’d like another year for ${'$39'}. We’ll write to you first.
+
 Your receipt comes from Stripe, in its own email. If this isn’t right for you, tell us within 30 days and we’ll give your money back. If you have a question, reply to this email.
 
 # Helpful links
 + What the funeral home does, and what’s left for you | guide-fhw
 + How a funeral usually goes | guide-day
 + Resources near you, and helplines | help`, foot: footer(env) }); };
-const refunded = (env, S, n, pkg, amt, best) => make({ site: S, subject: 'Your refund is on its way', body: `We’ve refunded ${cad(amt)} CAD for ${PKG[pkg]?.[0] || 'your package'}. It goes back to the card you used. Banks usually take five to ten business days to show it.
+const refunded = (env, S, n, pkg, amt, best) => make({ site: S, subject: 'Your refund is on its way', body: `We’ve refunded ${cad(amt)} CAD for ${pkg == 'year' ? 'the extra year' : PKG[pkg]?.[0] || 'your package'}. It goes back to the card you used. Banks usually take five to ten business days to show it.
 
-${best ? `You still have ${PKG[best][0]}, and everything in it stays open.` : `The things that came with it are closed now${n ? `, and ${of(n)} page isn’t public any more` : ''}. What you wrote and added is still saved in your account. You can delete it there if you’d like.`}
+${pkg == 'year' ? STAYS(n) : best ? `You still have ${PKG[best][0]}, and everything that comes with it.` : `The things that came with it are closed now${n ? `, and ${of(n)} page isn’t public any more` : ''}. What you wrote and added is still saved in your account. You can delete it there if you’d like.`}
 
 The obituary is still yours, and it’s still free. If you’d like to tell us why it wasn’t right for you, you can reply to this email.
 
@@ -185,13 +217,13 @@ If you need support right now, you can call or text 9-8-8, any hour, anywhere in
 /* ---------- what the public may see: only these things, nothing else ---------- */
 const PUB_A = ['name', 'known', 'born', 'died', 'is', 'faith', 'kind', 'saying', 'morning', 'drawer', 'laugh', 'food', 'hands', 'smell', 'taught', 'place', 'proud', 'miss'];
 const pick = (o, K) => Object.fromEntries(K.filter(k => o?.[k] != null).map(k => [k, o[k]]));
-function publicView(d, extra) {
+function publicView(d, extra, shut) {
   const s = JSON.parse(d.data), det = s.pg?.det !== 0;
   return {
     a: pick(s.a, det ? [...PUB_A, 'date', 'time', 'venue'] : PUB_A), pg: pick(s.pg, ['q', 'qb', 'snd', 'det', 'don', 'rsv']), snd: s.pg?.snd == 'own' ? s.snd : undefined,
     style: s.style, stripe: s.stripe, fx: s.fx, fy: s.fy, fz: s.fz, cover: s.cover, story: s.story, songs: (s.songs || []).slice(0, 1), words: { obit: s.words?.obit || '' },
     mem: (s.mem || []).map(m => pick(m, ['id', 'src', 't', 'f', 's', 'k', 'vid', 'vs', 'y'])), sv: det ? pick(s.sv, ['rec', 'live']) : {}, fl: det && s.pg?.don !== 0 ? s.fl : {}, look: det ? pick(s.look, ['wear']) : {}, lk: det ? pick(s.lk, ['wear']) : {},
-    tr: [...(s.tr || []).map(t => pick(t, ['k', 'n', 't', 'd', 'id'])), ...extra], cid: d.id,
+    shut: shut || 0, tr: [...(s.tr || []).map(t => pick(t, ['k', 'n', 't', 'd', 'id'])), ...extra], cid: d.id,
   };
 }
 async function access(env, r, d, u) { // public page, or family only
@@ -234,13 +266,19 @@ async function stripe(env, path, form) {
 }
 async function settle(env, cs) { // safe to run twice
   if (cs?.payment_status != 'paid' || cs.metadata?.app != 'thedays') return false;
-  const { day, pkg } = cs.metadata, d = await one(env, 'SELECT * FROM days WHERE id=?', day); if (!d || !PKG[pkg]) return false;
+  const { day, pkg } = cs.metadata, d = await one(env, 'SELECT * FROM days WHERE id=?', day); if (!d || !(PKG[pkg] || pkg == 'year')) return false;
   const fresh = (await run(env, 'INSERT OR IGNORE INTO orders VALUES(?,?,?,?,?,?,?)', cs.id, day, pkg, cs.amount_total || 0, cs.payment_intent || '', 'paid', now())).meta?.changes;
+  if (fresh) await run(env, 'INSERT INTO keep VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET until=excluded.until,n=n+excluded.n', day, pkg == 'year' ? addM(Math.max(now(), (await one(env, 'SELECT until FROM keep WHERE day=?', day))?.until || 0), 12) : Math.max(addM(now(), OPEN), (await one(env, 'SELECT until FROM keep WHERE day=?', day))?.until || 0), pkg == 'year' ? 1 : 0);
+  const until = (await one(env, 'SELECT until FROM keep WHERE day=?', day))?.until || 0;
+  if (pkg == 'year') {
+    if (fresh) { const s = JSON.parse(d.data), o = await one(env, 'SELECT email FROM users WHERE id=?', d.uid), a = cs.amount_total || 0; await tell(env, `Another year: ${cad(a)}`, `| For | ${str(s.a?.name || s.a?.known, 90) || 'no name yet'}\n| Paid by | ${o?.email || 'no email'}\n| Open until | ${dayL(until)}\n| Stripe | ${cs.payment_intent || cs.id}`, isMail(o?.email) ? o.email : undefined); if (isMail(o?.email) && env.SITE) await send(env, { to: o.email, reply: help(env), ...kept(env, env.SITE, known(s), until, a) }).catch(() => 0); }
+    return true;
+  }
   if (rank(pkg) > rank(d.pkg)) await run(env, 'UPDATE days SET pkg=? WHERE id=?', pkg, day);
   await goLive(env, d);
   if (fresh) { const s = JSON.parse(d.data), o = await one(env, 'SELECT email FROM users WHERE id=?', d.uid), l = await one(env, 'SELECT slug FROM days WHERE id=?', day), who = str(s.a?.name || s.a?.known, 90) || 'no name yet', mail = o?.email || cs.customer_details?.email || '';
     await tell(env, `New purchase: ${PKG[pkg][0]}, ${cad(cs.amount_total || 0)}`, `${PKG[pkg][0]}, ${cad(cs.amount_total || 0)} CAD${d.pkg ? `\nMoved up from ${PKG[d.pkg][0]}` : ''}\n\nFor: ${who}\nBought by: ${str(s.me, 60) || 'no name'}, ${mail || 'no email'}\nThe day: ${s.a?.date || 'not set'}\nTheir page: ${env.SITE || ''}/${l?.slug || ''}\nStripe: ${cs.payment_intent || cs.id}\n\nReply to this email to write to them.`.replace(/^(For|Bought by|The day|Their page|Stripe): (.*)$/gm, '| $1 | $2'), isMail(mail) ? mail : undefined);
-    if (isMail(mail) && env.SITE) await send(env, { to: mail, reply: help(env), ...bought(env, env.SITE, known(s), pkg, cs.amount_total || 0, l?.slug, s) }).catch(() => 0); }
+    if (isMail(mail) && env.SITE) await send(env, { to: mail, reply: help(env), ...bought(env, env.SITE, known(s), pkg, cs.amount_total || 0, l?.slug, s, until) }).catch(() => 0); }
   return true;
 }
 async function hook(env, r) {
@@ -251,7 +289,7 @@ async function hook(env, r) {
   if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(e.type)) await settle(env, o);
   if (e.type == 'charge.refunded' && o.refunded) {
     const x = await one(env, 'SELECT * FROM orders WHERE pi=?', o.payment_intent || '-');
-    if (x) { if (x.status != 'refunded') await tell(env, `Refunded: ${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)}`, `${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)} CAD was refunded in full.\n\nStripe: ${x.pi}\n\nWhat came with it is closed now.`); await run(env, 'UPDATE orders SET status=? WHERE id=?', 'refunded', x.id); const L = await all(env, 'SELECT pkg FROM orders WHERE day=? AND status=?', x.day, 'paid'), best = L.map(y => y.pkg).sort((a, b) => rank(b) - rank(a))[0] || ''; await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, x.day);
+    if (x) { if (x.status != 'refunded') await tell(env, `Refunded: ${PKG[x.pkg]?.[0] || 'another year'}, ${cad(x.amount || 0)}`, `${PKG[x.pkg]?.[0] || x.pkg}, ${cad(x.amount || 0)} CAD was refunded in full.\n\nStripe: ${x.pi}\n\nWhat came with it is closed now.`); await run(env, 'UPDATE orders SET status=? WHERE id=?', 'refunded', x.id); const L = await all(env, 'SELECT pkg FROM orders WHERE day=? AND status=?', x.day, 'paid'), best = L.map(y => y.pkg).filter(y => PKG[y]).sort((a, b) => rank(b) - rank(a))[0] || ''; if (x.status != 'refunded') { if (x.pkg == 'year') { const q = await one(env, 'SELECT until FROM keep WHERE day=?', x.day); if (q) await run(env, 'UPDATE keep SET until=?,n=MAX(0,n-1) WHERE day=?', addM(q.until, -12), x.day); } else if (!best) await run(env, 'DELETE FROM keep WHERE day=?', x.day); } await run(env, 'UPDATE days SET pkg=?,live=? WHERE id=?', best, best ? 1 : 0, x.day);
       const w = await one(env, 'SELECT u.email,d.data FROM days d JOIN users u ON u.id=d.uid WHERE d.id=?', x.day); if (x.status != 'refunded' && isMail(w?.email) && env.SITE) await send(env, { to: w.email, reply: help(env), ...refunded(env, env.SITE, known(JSON.parse(w.data)), x.pkg, x.amount || 0, best) }).catch(() => 0); }
   }
   return J({ ok: 1 });
@@ -301,14 +339,19 @@ async function post(env, pm) { // runs each morning and each evening
   const S = env.SITE.replace(/\/$/, ''), today = new Date(now() - 7 * 36e5).toISOString().slice(0, 10), late = new Date(now() - 7 * 36e5 - 2 * DAY).toISOString().slice(0, 10); let n = 0;
   await run(env, 'UPDATE mail SET sent=2 WHERE sent=0 AND at<?', late);
   for (const m of await all(env, "SELECT m.*,u.email,u.stop,u.id AS owner,d.pkg,d.data FROM mail m JOIN days d ON d.id=m.day JOIN users u ON u.id=d.uid WHERE m.sent=0 AND m.at<=? AND m.pm=? AND u.email IS NOT NULL AND d.pkg!='' ORDER BY m.at LIMIT 120", today, pm)) {
-    if (rank(m.pkg) < needs(m.k)) { await run(env, 'UPDATE mail SET sent=2 WHERE day=? AND k=?', m.day, m.k); continue; }
+    const y = /^(by|an|d\d)(\d\d)$/.exec(m.k), T = await term(env, { id: m.day, pkg: m.pkg }), again = () => run(env, 'INSERT OR IGNORE INTO mail VALUES(?,?,?,?,?,?,0)', m.day, y[1] + String((+y[2] + 1) % 100).padStart(2, '0'), `${+m.at.slice(0, 4) + 1}${m.at.slice(4)}`, 0, m.subject, m.body);
+    if (y && T.shut) { await run(env, 'UPDATE mail SET sent=2 WHERE day=? AND k=?', m.day, m.k); await again(); continue; } // quiet while it's closed, and back if they open it again
+    if (rank(m.pkg) < needs(m.k) && !(y && T.yr)) { await run(env, 'UPDATE mail SET sent=2 WHERE day=? AND k=?', m.day, m.k); continue; }
     let sent = 0;
     if (m.k[0] == 'f') { const s = JSON.parse(m.data); for (const x of await kin(env, m.day, s)) { const e = make({ site: S, subject: m.subject, body: m.body, b: 'Open the family page', to: x.url, foot: await kinFoot(env, m.day, x.p, s) }); if (await send(env, { to: x.to, reply: m.email, ...e, head: unsub(await offFam(env, m.day, x.p.id)) })) n++; } sent = 1; }
     else if (!m.stop) { const u = await off(env, m.owner); sent = await send(env, { to: m.email, reply: help(env), ...make({ site: S, subject: m.subject, body: m.body, foot: `${HARD}${stopA(u, 'Stop these letters')} · ${footer(env)}` }), head: unsub(u) }); if (sent) n++; }
     if (!sent) continue;
     await run(env, 'UPDATE mail SET sent=1 WHERE day=? AND k=?', m.day, m.k);
-    const y = /^(by|an|d\d)(\d\d)$/.exec(m.k); // birthdays and anniversaries come round again next year
-    if (y) await run(env, 'INSERT OR IGNORE INTO mail VALUES(?,?,?,?,?,?,0)', m.day, y[1] + String((+y[2] + 1) % 100).padStart(2, '0'), `${+m.at.slice(0, 4) + 1}${m.at.slice(4)}`, 0, m.subject, m.body);
+    if (y) await again(); // birthdays and anniversaries come round again next year
+  }
+  if (!pm) for (const k of await all(env, "SELECT k.day,k.until,d.data,u.email FROM keep k JOIN days d ON d.id=k.day JOIN users u ON u.id=d.uid WHERE d.pkg!='' AND u.email IS NOT NULL AND k.until>? AND k.until<? LIMIT 200", now(), now() + 31 * DAY)) { // two notes before it closes, a month and a few days ahead
+    const last = k.until - now() < 5 * DAY; if (!(await run(env, 'INSERT OR IGNORE INTO kv VALUES(?,?)', `end:${k.day}:${k.until}:${last ? 2 : 1}`, '1')).meta?.changes) continue;
+    if (await send(env, { to: k.email, reply: help(env), ...ending(env, S, known(JSON.parse(k.data)), k.until, last) })) n++;
   }
   if (pm) { // one email a day, for relatives who asked for that
     for (const g of await all(env, 'SELECT DISTINCT day FROM dig')) { const d = await one(env, 'SELECT data FROM days WHERE id=?', g.day), L = await all(env, 'SELECT * FROM dig WHERE day=? ORDER BY at', g.day); if (d) { const s = JSON.parse(d.data), N = known(s); for (const x of await kin(env, g.day, s)) { const T = L.filter(q => q.pid == x.p.id); if (T.length && await send(env, { to: x.to, ...make({ site: S, subject: N ? `Today’s news about ${of(N)} day` : 'Today’s news from the family', body: T.map(q => q.t).join('\n\n'), b: 'Open the family page', to: x.url, foot: await kinFoot(env, g.day, x.p, s) }), head: unsub(await offFam(env, g.day, x.p.id)) })) n++; } } await run(env, 'DELETE FROM dig WHERE day=?', g.day); }
@@ -330,7 +373,7 @@ async function api(env, r, path) {
   }
   const on = { mail: !!(env.RESEND_KEY && env.FROM), pay: !!env.STRIPE_KEY, write: !!env.ANTHROPIC_KEY, near: !!env.GOOGLE_KEY };
 
-  if (path == '/api/me') return J({ on, tax: !!env.STRIPE_TAX, email: u?.email || '', days: u ? await all(env, 'SELECT id,ver,pkg,slug,live,updated FROM days WHERE uid=? ORDER BY updated DESC LIMIT 40', u.id) : [] });
+  if (path == '/api/me') return J({ on, tax: !!env.STRIPE_TAX, email: u?.email || '', days: u ? await all(env, 'SELECT d.id,d.ver,d.pkg,d.slug,d.live,d.updated,k.until,k.n yr FROM days d LEFT JOIN keep k ON k.day=d.id WHERE d.uid=? ORDER BY d.updated DESC LIMIT 40', u.id) : [] });
 
   if (path == '/api/code' && m == 'POST') {
     const e = str((await body(r, 2e3)).email, 120).toLowerCase(); if (!isMail(e)) stop(400, 'That doesn’t look like a whole email address.');
@@ -363,18 +406,18 @@ async function api(env, r, path) {
     return J({ id: d, ver: 1 }, 200, h);
   }
   if (P[0] == 'days' && P[1]) {
-    const d = await mine(env, u, P[1]), out = x => ({ ver: x.ver, pkg: x.pkg, slug: x.slug, live: x.live });
+    const d = await mine(env, u, P[1]), T = await term(env, d), out = (x, t = T) => ({ ver: x.ver, pkg: x.pkg, slug: x.slug, live: x.live, until: t.until, yr: t.yr });
     if (!P[2] && m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J(out(d)) : J({ ...out(d), data: JSON.parse(d.data) });
     if (!P[2] && m == 'DELETE') {
       for (const f of await all(env, 'SELECT id FROM files WHERE day=?', d.id)) await env.FILES.delete(`${d.id}/${f.id}`);
-      await env.DB.batch(['files', 'guest', 'members', 'mail', 'dig'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE day=?`).bind(d.id)).concat(env.DB.prepare('DELETE FROM days WHERE id=?').bind(d.id))); return J({ ok: 1 });
+      await env.DB.batch(['files', 'guest', 'members', 'mail', 'dig', 'keep'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE day=?`).bind(d.id)).concat(env.DB.prepare('DELETE FROM days WHERE id=?').bind(d.id))); return J({ ok: 1 });
     }
     if (P[2] == 'sync' && m == 'POST') {
       const b = await body(r), p = isO(b.p) ? b.p : {}; for (const k of ['s', 'o', 'a']) if (p[k]) delete p[k].pkg;
-      const w = await save(env, d.id, s => apply(p, s)); if (b.mail) await setMail(env, d.id, b.mail);
-      return J({ ...out(w), ...(w.prev != b.ver ? { data: w.data } : {}) });
+      const [q, cut] = T.shut ? still(p) : [p, 0], w = await save(env, d.id, s => apply(q, s)); if (b.mail) await setMail(env, d.id, b.mail);
+      return J({ ...out(w), ...(cut ? { cut: SHUT } : {}), ...(cut || w.prev != b.ver ? { data: w.data } : {}) });
     }
-    if (P[2] == 'files' && P[3] && m == 'PUT') { await limit(env, 'up' + u.id, 900, 60); return J({ src: await upload(env, r, d.id, P[3]) }); }
+    if (P[2] == 'files' && P[3] && m == 'PUT') { if (T.shut) stop(402, SHUT); await limit(env, 'up' + u.id, 900, 60); return J({ src: await upload(env, r, d.id, P[3]) }); }
     if (P[2] == 'guest' && m == 'GET') return J({ items: (await all(env, 'SELECT * FROM guest WHERE day=? ORDER BY created LIMIT 200', d.id)).map(g => ({ id: g.id, kind: g.kind, ...JSON.parse(g.data) })) });
     if (P[2] == 'guest' && m == 'POST') { const L = ((await body(r, 5e4)).got || []).slice(0, 200).map(String); if (L.length) await env.DB.batch(L.map(i => env.DB.prepare('DELETE FROM guest WHERE id=? AND day=?').bind(i, d.id))); return J({ ok: 1 }); }
     if (P[2] == 'link' && m == 'POST') {
@@ -401,8 +444,8 @@ async function api(env, r, path) {
     }
     if (P[2] == 'pay' && m == 'POST') {
       if (!on.pay) stop(503, 'Payments aren’t open yet. Nothing was charged.'); if (!u.email) stop(401, 'Save your place first, so you never lose what you’ve paid for.');
-      const k = (await body(r, 2e3)).pkg; if (!PKG[k] || rank(k) <= rank(d.pkg)) stop(400, 'You already have that one.'); const due = PKG[k][1] - (PKG[d.pkg]?.[1] || 0);
-      const cs = await stripe(env, 'checkout/sessions', { mode: 'payment', customer_email: u.email, success_url: `${S}/?paid={CHECKOUT_SESSION_ID}#buy`, cancel_url: `${S}/#buy`, 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': 'cad', 'line_items[0][price_data][unit_amount]': due, 'line_items[0][price_data][product_data][name]': `The Days: ${PKG[k][0]}`, 'metadata[app]': 'thedays', 'metadata[day]': d.id, 'metadata[pkg]': k, 'payment_intent_data[metadata][day]': d.id, ...(env.STRIPE_TAX ? { 'automatic_tax[enabled]': 'true' } : {}) });
+      const k = (await body(r, 2e3)).pkg, yr = k == 'year' && rank(d.pkg); if (yr && T.until > addM(now(), 3)) stop(400, `It’s already open until ${dayL(T.until)}. You can add a year closer to then.`); if (!yr && (!PKG[k] || rank(k) <= rank(d.pkg))) stop(400, 'You already have that one.'); const due = yr ? YEAR : PKG[k][1] - (PKG[d.pkg]?.[1] || 0);
+      const cs = await stripe(env, 'checkout/sessions', { mode: 'payment', customer_email: u.email, success_url: `${S}/?paid={CHECKOUT_SESSION_ID}#buy`, cancel_url: `${S}/#buy`, 'line_items[0][quantity]': 1, 'line_items[0][price_data][currency]': 'cad', 'line_items[0][price_data][unit_amount]': due, 'line_items[0][price_data][product_data][name]': `The Days: ${yr ? 'another year of adding to their page' : PKG[k][0]}`, 'metadata[app]': 'thedays', 'metadata[day]': d.id, 'metadata[pkg]': k, 'payment_intent_data[metadata][day]': d.id, ...(env.STRIPE_TAX ? { 'automatic_tax[enabled]': 'true' } : {}) });
       return J({ url: cs.url });
     }
     /* where to mail a sympathy card. It goes to the help inbox and is not kept in the database */
@@ -414,7 +457,7 @@ async function api(env, r, path) {
       if (!help(env) || !await send(env, { to: help(env), ...make({ site: S, subject: `Mail a card around ${on1}`, body: t, internal: 1 }) })) stop(503, 'We couldn’t save that just now. Please try again later.');
       return J({ ok: 1 });
     }
-    if (P[2] == 'paid' && m == 'POST') { const c = str((await body(r, 2e3)).cs, 120); if (!/^cs_\w+$/.test(c) || !on.pay) stop(400, 'Something was missing.'); const cs = await stripe(env, 'checkout/sessions/' + c); if (cs.metadata?.day == d.id) await settle(env, cs); return J(out(await one(env, 'SELECT * FROM days WHERE id=?', d.id))); }
+    if (P[2] == 'paid' && m == 'POST') { const c = str((await body(r, 2e3)).cs, 120); if (!/^cs_\w+$/.test(c) || !on.pay) stop(400, 'Something was missing.'); const cs = await stripe(env, 'checkout/sessions/' + c); if (cs.metadata?.day == d.id) await settle(env, cs); const z = await one(env, 'SELECT * FROM days WHERE id=?', d.id); return J({ ...out(z, await term(env, z)), year: cs.metadata?.pkg == 'year' ? 1 : 0 }); }
     stop(404, 'We couldn’t find that.');
   }
   if (path == '/api/write' && m == 'POST') {
@@ -463,11 +506,12 @@ async function api(env, r, path) {
   if (P[0] == 'p' && P[1]) {
     const d = await one(env, 'SELECT * FROM days WHERE slug=? AND live=1', P[1].toLowerCase()); if (!d) stop(404, 'We couldn’t find that page.');
     if (!await access(env, r, d, u)) return J({ private: 1, name: JSON.parse(d.data).a?.name || '' }, 403);
-    if (!P[2] && m == 'GET') { const g = (await all(env, "SELECT id,data FROM guest WHERE day=? AND kind='tr' ORDER BY created LIMIT 200", d.id)).map(x => { const t = JSON.parse(x.data); return { id: x.id, k: t.k, n: t.n, t: '', d: t.d }; }); return J(publicView(d, g)); }
+    if (!P[2] && m == 'GET') { const g = (await all(env, "SELECT id,data FROM guest WHERE day=? AND kind='tr' ORDER BY created LIMIT 200", d.id)).map(x => { const t = JSON.parse(x.data); return { id: x.id, k: t.k, n: t.n, t: '', d: t.d }; }); return J(publicView(d, g, (await term(env, d)).shut)); }
     await limit(env, 'g' + ip, 40, 60);
-    if (P[2] == 'photo' && m == 'POST') { await limit(env, 'gp' + d.id, 600, 1440); const id = 'g-' + newId(); return J({ src: await upload(env, r, d.id, id, 1) }); }
+    if (P[2] == 'photo' && m == 'POST') { if ((await term(env, d)).shut) stop(402, 'The family isn’t adding new photos right now. You can still light a candle.'); await limit(env, 'gp' + d.id, 600, 1440); const id = 'g-' + newId(); return J({ src: await upload(env, r, d.id, id, 1) }); }
     if (P[2] == 'add' && m == 'POST') {
       await limit(env, 'gd' + d.id, 1500, 1440); const b = await body(r, 1e4), n = str(b.n, 60); if (!n) stop(400, 'Add your name, so the family knows who it’s from.'); let o;
+      if (b.kind == 'story' && (await term(env, d)).shut) stop(402, 'The family isn’t adding new stories right now. You can still light a candle.');
       if (b.kind == 'story') { const src = String(b.src || ''), ours = x => new RegExp(`^/f/${d.id}/g-\\w+$`).test(String(x || '')); o = { t: str(b.t, 260), f: n, ...(ours(src) ? { src } : {}), ...(ours(b.vs) ? { vs: b.vs } : {}) }; if (!o.t && !o.src) stop(400, 'Add a few words first, or choose photos.'); }
       else if (b.kind == 'tr') o = { k: ['candle', 'flower', 'note'].includes(b.k) ? b.k : 'candle', n, t: str(b.t, 300), d: str(b.d, 30) };
       else if (b.kind == 'rs') o = { n, c: Math.max(1, Math.min(20, +b.c || 1)) }; else stop(400, 'Something was missing.');
@@ -482,13 +526,13 @@ async function api(env, r, path) {
     const x = await member(env, P[1]); if (!x) stop(404, 'This link isn’t working. Ask whoever sent it for a new one.');
     const d = await one(env, 'SELECT * FROM days WHERE id=?', x.day), s = d && JSON.parse(d.data), p = s?.fam?.find(y => y.id == x.pid); if (!p) stop(404, 'This link isn’t working. Ask whoever sent it for a new one.');
     const h = { 'set-cookie': cookie('tj', P[1], 180) }, only = p.role == 'con', view = (s, d) => { if (only) return { ...publicView({ id: d.id, data: JSON.stringify(s) }, []), fam: [{ ...p }], me: s.me, wait: [] }; const o = { ...s, fam: s.fam.map(y => y.id == p.id ? y : { ...y, c: '' }), cid: d.id }; for (const k of PRIVATE) delete o[k]; return o; };
-    if (m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J({ ver: d.ver }, 200, h) : J({ ver: d.ver, pid: p.id, slug: d.live ? d.slug : '', data: view(s, d) }, 200, h);
-    if (P[2] == 'files' && m == 'PUT') { await limit(env, 'um' + x.pid, 300, 60); return J({ src: await upload(env, r, d.id, 'm-' + newId()) }); }
+    if (m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J({ ver: d.ver }, 200, h) : J({ ver: d.ver, shut: (await term(env, d)).shut, pid: p.id, slug: d.live ? d.slug : '', data: view(s, d) }, 200, h);
+    if (P[2] == 'files' && m == 'PUT') { if ((await term(env, d)).shut) stop(402, 'Adding is closed right now. You can still visit the page and light a candle.'); await limit(env, 'um' + x.pid, 300, 60); return J({ src: await upload(env, r, d.id, 'm-' + newId()) }); }
     if (P[2] == 'sync' && m == 'POST') {
       const b = await body(r), q = isO(b.p) ? b.p : {}, self = q.a?.fam?.up?.find?.(y => y?.id == p.id), ok = only ? { a: q.a?.wait ? { wait: { up: (q.a.wait.up || []).slice(0, 30) } } : undefined } : q;
       for (const k of OWNER_ONLY) { for (const z of ['s', 'o', 'a']) if (ok[z]) delete ok[z][k]; if (ok.d) ok.d = ok.d.filter(y => y != k); }
-      const w = await save(env, d.id, s0 => { const t = apply(ok, s0), y = t.fam?.find(z => z.id == p.id); if (y && (b.joined || self)) t.fam = t.fam.map(z => z.id == p.id ? { ...z, ...(b.joined ? { st: 'yes' } : {}), ...(self && ['email', 'day', 'off'].includes(self.al) ? { al: self.al } : {}) } : z); return t; });
-      return J({ ver: w.ver, ...(w.prev != b.ver ? { data: view(w.data, d) } : {}) });
+      const [okq, cut] = (await term(env, d)).shut ? still(ok) : [ok, 0], w = await save(env, d.id, s0 => { const t = apply(okq, s0), y = t.fam?.find(z => z.id == p.id); if (y && (b.joined || self)) t.fam = t.fam.map(z => z.id == p.id ? { ...z, ...(b.joined ? { st: 'yes' } : {}), ...(self && ['email', 'day', 'off'].includes(self.al) ? { al: self.al } : {}) } : z); return t; });
+      return J({ ver: w.ver, ...(cut ? { cut: 'Adding is closed right now. You can still visit the page and light a candle.' } : {}), ...(cut || w.prev != b.ver ? { data: view(w.data, d) } : {}) });
     }
   }
   stop(404, 'We couldn’t find that.');

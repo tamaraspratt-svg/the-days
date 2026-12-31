@@ -7,6 +7,7 @@ const net = async (path, o = {}) => { let r; try { r = await fetch(path, { metho
 /* the address bar always shows the page's real address, so it can be shared, saved and found */
 const goto1 = () => { if (LV.mode == 'own' && location.href == LV.at) return; go(); addr(); }, addr = () => {
   if (LV.mode != 'own') return; const h = rt() || 'home', p = pathOf(h), v = cur(), P = PAGES[v], want = p || '/' + location.search + '#' + h;
+  shutB(); yearB();
   if (location.pathname + (p ? '' : location.search) + location.hash != want) history.replaceState(null, '', want); LV.at = location.href;
   if (P) { if (v != 'work' || h == 'work') document.title = P[1]; $('mds').content = P[2]; } else if (v == 'home') document.title = 'The Days | Funeral planning help for families in Canada';
   $('cnl').href = location.origin + (p || '/'); $('ogt').content = document.title;
@@ -32,14 +33,19 @@ const push = async () => {
     const snap = lv_cln(who), p = diff(LV.base || {}, snap); if (LV.mode == 'fam') delete p.d; const ml = LV.mode == 'own' && S.pkg ? JSON.stringify(letters1()) : '';
     if (Object.keys(p).length || ml != (LV.ml || '')) {
       const r = await net(LV.mode == 'fam' ? `/api/j/${LV.tok}/sync` : `/api/days/${who.cid}/sync`, { b: { ver: LV.ver, p, ...(LV.mode == 'own' ? { mail: letters1() } : {}) } });
-      LV.ml = ml; if (S === who) { LV.ver = r.ver; LV.base = snap; if (LV.mode == 'own') meta(r); if (r.data) take(r); keep0(); keepB(); } LV.bad = 0;
+      LV.ml = ml; if (S === who) { LV.ver = r.ver; LV.base = snap; if (LV.mode == 'own') meta(r); if (r.data) take(r); if (r.cut) toast(r.cut); keep0(); keepB(); } LV.bad = 0;
     }
   } catch (e) { LV.bad = (LV.bad || 0) + 1; if (LV.bad == 1) toast(e.off ? e.message : 'Not saved yet. We’ll keep trying.'); if (e.s == 404 && LV.mode == 'own') { delete who.cid; LV.base = null; } LV.again = 1; LV.t = setTimeout(push, Math.min(6e4, 4e3 * LV.bad)); LV.busy = 0; return; }
   LV.busy = 0; if (LV.again) LV.touch();
 };
 const BK = 'thedays_base', keepB = () => { if (LV.mode == 'own' && S.cid) try { localStorage[BK] = JSON.stringify({ cid: S.cid, ver: LV.ver, base: LV.base }); } catch { } };
 LV.touch = () => { clearTimeout(LV.t); LV.t = setTimeout(push, 1100); };
-const meta = r => { S.pkg = r.pkg || ''; S.slug = r.live ? r.slug : ''; };
+const meta = r => { S.pkg = r.pkg || ''; S.slug = r.live ? r.slug : ''; if ('until' in r) { LV.until = r.until || 0; LV.yr = r.yr || 0; LV.shut = S.pkg && r.until && r.until < Date.now() ? 1 : 0; shutB(); } };
+/* the first 14 months, and the year after that if they want it */
+const longD = t => new Date(t).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' }), soonS = () => LV.until && LV.until - Date.now() < 45 * 864e5;
+const SHB = document.createElement('div'); SHB.id = 'shb'; SHB.hidden = true; document.querySelector('main').prepend(SHB);
+const shutB = () => { const v = cur(), own = LV.mode == 'own' && !S.ex && S.pkg && (LV.shut || soonS()) && !PAGES[v] && !['home', 'read', 'buy', 'remember', 'start'].includes(v), fam = LV.mode == 'fam' && LV.shut; SHB.hidden = !own && !fam; SHB.className = 'w'; SHB.innerHTML = fam ? '<p class="note" style="max-width:none;margin:22px 0 0">Adding photos and stories is closed right now. You can still visit the page and light a candle.</p>' : own ? `<p class="note" style="max-width:none;margin:22px 0 0">${LV.shut ? `${first() == 'them' ? 'Their' : first() + '’s'} page is up for anyone to visit. Adding and changing is closed.` : `You can add and change things until ${longD(LV.until)}. The page stays up after that.`} <a href="#buy">${LV.shut ? 'Open it for a year, $39' : 'Keep it open for a year, $39'}</a></p>` : ''; };
+const yearB = () => { if (cur() != 'buy' || S.ex || !S.pkg || !LV.until || $('yrb')) return; const near = LV.shut || LV.until - Date.now() < 75 * 864e5; $('byb').insertAdjacentHTML('beforeend', `<div id="yrb" class="let" style="max-width:640px;margin-top:44px"><h3 style="margin-top:0">${LV.shut ? 'Open it for another year' : `Open for changes until ${longD(LV.until)}`}</h3><p>Their page stays up either way. People can visit, light a candle and download what’s there.</p>${near ? `<p style="margin-top:10px">For $39, you can add photos and stories, change anything, and get reminders on their birthday, the anniversary and any dates you’ve added, for one more year${LV.shut ? '' : ' after that'}. It doesn’t renew by itself.</p><button class="b${LV.shut ? '' : ' q'}" data-a="yr" style="margin-top:16px">Add a year, $39</button>` : '<p style="margin-top:10px">We’ll write to you before then. After that, it’s $39 a year if you’d like to keep adding.</p>'}</div>`); };
 const full = o => { const b = blank(); for (const k in o) if (o[k] == null && b[k] != null) delete o[k]; return { ...b, ...o }; };
 /* someone else's changes come in, and anything you were halfway through stays yours */
 const take = r => { const mine1 = diff(LV.base || {}, lv_cln(S)), keepL = Object.fromEntries(LOCAL.map(k => [k, S[k]])); const n = full(apply(mine1, r.data)); LV.base = lv_cln(full(r.data)); LV.ver = r.ver; for (const k in S) delete S[k]; Object.assign(S, n); for (const k of LOCAL) if (keepL[k] !== undefined) S[k] = keepL[k]; S.ex = 0; redraw(); };
@@ -71,11 +77,11 @@ const load = async () => {
 };
 /* ---------- what a visitor sees ---------- */
 const guestOpen = async () => {
-  try { const v = await net('/api/p/' + LV.path); S = full({ ...v, ex: 0, rs: [], fam: [] }); if (v.snd) S.snd = v.snd; LV.pub = 1; location.hash = 'remember'; go(); }
+  try { const v = await net('/api/p/' + LV.path); S = full({ ...v, ex: 0, rs: [], fam: [] }); if (v.snd) S.snd = v.snd; LV.pub = 1; location.hash = 'remember'; go(); if (v.shut) { const c = () => { document.querySelectorAll('#rmv [data-a="rgo"][data-v="r-sto"]').forEach(x => { if (/share/i.test(x.textContent)) x.hidden = true; }); const f = $('pgf'); if (f && !f.hidden) { f.hidden = true; f.insertAdjacentHTML('beforebegin', '<p class="s" style="text-align:center;margin-top:34px">New photos and stories are closed for now. You can still light a candle.</p>'); } }; c(); new MutationObserver(c).observe($('rmv'), { childList: true, subtree: true }); } }
   catch (e) { S = blank(); LV.pub = 1; location.hash = 'remember'; go(); $('rmv').innerHTML = `<section class="rin" style="padding:16vh 22px;text-align:center"><h2>${e.s == 403 ? `${esc(e.j?.name || 'This page')} is just for family` : e.s == 404 ? 'We couldn’t find that page' : 'We couldn’t open the page'}</h2><p style="margin:14px auto 24px;max-width:44ch">${e.s == 403 ? 'If the family added your email, use it here and we’ll let you in.' : e.s == 404 ? 'Check the spelling, or ask whoever sent it to you.' : esc(e.message)}</p>${e.s == 403 ? '<button class="b" data-a="cdo">Use my email</button>' : '<a class="b" href="/">Go to The Days</a>'}</section>`; }
 };
 const famOpen = async () => {
-  try { const v = await net('/api/j/' + LV.tok); S = full({ ...v.data, ex: 0 }); S.gid = v.pid; S.slug = v.slug; LV.base = lv_cln(S); LV.ver = v.ver; const p = S.fam.find(x => x.id == v.pid); location.hash = p.st == 'yes' ? 'guest' : 'join'; go(); }
+  try { const v = await net('/api/j/' + LV.tok); S = full({ ...v.data, ex: 0 }); S.gid = v.pid; S.slug = v.slug; LV.base = lv_cln(S); LV.ver = v.ver; LV.shut = v.shut; setTimeout(shutB, 0); const p = S.fam.find(x => x.id == v.pid); location.hash = p.st == 'yes' ? 'guest' : 'join'; go(); }
   catch (e) { S = blank(); location.hash = 'home'; go(); toast(e.message); }
 };
 const gAdd = b => net(`/api/p/${LV.path}/add`, { b });
@@ -105,6 +111,7 @@ Object.assign(D, {
   out: async () => { try { await push(); await net('/api/leave', { b: {} }); } catch { } try { localStorage.removeItem(KEY); localStorage.removeItem(DKEY); indexedDB.deleteDatabase('thedays'); } catch { } location.href = '/'; },
   ctk: async () => { const v = $('ct-e').value.trim(); if (await need('Save your place', '', v)) hello(); },
   pay: async (_, b) => { if (!LV.on.pay) return toast('Payments aren’t open yet. Nothing was charged'); if (!await need('Save your place first', 'So you never lose what you’ve paid for. We’ll send you a code.')) return; b.disabled = true; try { await push(); sessionStorage.bs = JSON.stringify(bs); location.href = (await net(`/api/days/${S.cid}/pay`, { b: { pkg: bs.k } })).url; } catch (e) { toast(e.message); b.disabled = false; } },
+  yr: async (_, b) => { if (!LV.on.pay) return toast('Payments aren’t open yet. Nothing was charged'); if (!await need('Save your place first', 'So you never lose what you’ve paid for. We’ll send you a code.')) return; b.disabled = true; try { await push(); location.href = (await net(`/api/days/${S.cid}/pay`, { b: { pkg: 'year' } })).url; } catch (e) { toast(e.message); b.disabled = false; } },
   ivsend: async (d, b) => { const p = S.fam.find(x => x.id == d.id); b.disabled = true; try { if (await famL(p, 1)) { p.st = 'inv'; keep(); family(); side(); toast(`Sent to ${p.n}`); } } catch (e) { toast(e.message); } b.disabled = false; },
   ivlk: async (d, b) => { const p = S.fam.find(x => x.id == d.id); b.disabled = true; try { if (await famL(p)) { if (p.st != 'yes') p.st = 'inv'; keep(); family(); } } catch (e) { toast(e.message); } b.disabled = false; },
   jy: async d => { try { await net(`/api/j/${LV.tok}/sync`, { b: { ver: LV.ver, p: {}, joined: 1 } }); } catch { } const p = S.fam.find(x => x.id == d.id); p.st = 'yes'; location.hash = 'guest'; }, jn: () => { toast('That’s all right. Your link will still work later'); },
@@ -127,7 +134,7 @@ dl = { save: async o => { const b = o.data instanceof Blob ? o.data : new Blob([
 LV.ready = (async () => {
   if (LV.mode == 'guest') return guestOpen(); if (LV.mode == 'fam') { try { await net('/api/me').then(m => { LV.on = m.on; }); } catch { } return famOpen(); }
   const cs = new URLSearchParams(location.search).get('paid'); try { await load(); } catch { return; }
-  if (cs) { history.replaceState(null, '', '/#buy'); try { bs = JSON.parse(sessionStorage.bs || '{}'); } catch { } for (const d of [S.cid, ...LV.days.map(x => x.id)].filter(Boolean)) try { const r = await net(`/api/days/${d}/paid`, { b: { cs } }); if (d == S.cid && r.pkg) { meta(r); bs.ok = 1; keep0(); break; } } catch { } }
+  if (cs) { history.replaceState(null, '', '/#buy'); try { bs = JSON.parse(sessionStorage.bs || '{}'); } catch { } for (const d of [S.cid, ...LV.days.map(x => x.id)].filter(Boolean)) try { const r = await net(`/api/days/${d}/paid`, { b: { cs } }); if (d == S.cid && r.pkg) { meta(r); if (r.year) toast(`Thank you. It’s open until ${longD(LV.until)}`); else bs.ok = 1; keep0(); break; } } catch { } }
   if (new URLSearchParams(location.search).has('in')) { const h = location.hash; history.replaceState(null, '', '/' + h); if (!LV.email) need('Welcome back', 'Type the address our email came to, and we’ll send you a code.').then(k => { if (k && h) { location.hash = h; } }); }
   LV.at = ''; goto1(); carry(); if (S.cid) guests().catch(() => { }); if (mineS()) LV.touch();
 })();
