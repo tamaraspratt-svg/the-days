@@ -286,7 +286,7 @@ function publicView(d, extra, shut) {
   const s = JSON.parse(d.data), det = s.pg?.det !== 0;
   return {
     a: pick(s.a, det ? [...PUB_A, 'date', 'time', 'venue'] : PUB_A), pg: pick(s.pg, ['q', 'qb', 'snd', 'det', 'don', 'rsv']), snd: s.pg?.snd == 'own' ? s.snd : undefined,
-    style: s.style, stripe: s.stripe, fx: s.fx, fy: s.fy, fz: s.fz, cover: s.cover, story: s.story, songs: (s.songs || []).slice(0, 1), words: { obit: s.words?.obit || '' },
+    style: s.style, stripe: s.stripe, fx: s.fx, fy: s.fy, fz: s.fz, cover: s.cover, words: { obit: s.words?.obit || '' },
     mem: (s.mem || []).map(m => pick(m, ['id', 'src', 't', 'f', 's', 'k', 'vid', 'vs', 'y'])), sv: det ? pick(s.sv, ['rec', 'live']) : {}, fl: det && s.pg?.don !== 0 ? s.fl : {}, look: det ? pick(s.look, ['wear']) : {}, lk: det ? pick(s.lk, ['wear']) : {},
     shut: shut || 0, tr: [...(s.tr || []).map(t => pick(t, ['k', 'n', 't', 'd', 'id'])), ...extra], cid: d.id,
   };
