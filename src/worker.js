@@ -116,10 +116,10 @@ const of = n => /s$/i.test(n) ? n + '’' : n + '’s', known = s => str(s.a?.kn
 const off = async (env, uid) => `${env.SITE}/stop/${uid}/${(await mac(await secret(env), 'stop:' + uid)).slice(0, 32)}`;
 const offFam = async (env, day, pid) => `${env.SITE}/off/${day}/${pid}/${(await mac(await secret(env), `off:${day}:${pid}`)).slice(0, 32)}`;
 const unsub = u => ({ 'List-Unsubscribe': `<${u}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
-const HARD = 'Having a very hard day? Call or text 9-8-8 any time, anywhere in Canada.<br>', stopA = (u, w) => `<a href="${esc(u)}" style="color:#6d6555">${w}</a>`;
+const HARD = 'If you or someone in your family needs support, call or text 9-8-8 any time, anywhere in Canada.<br>', stopA = (u, w) => `<a href="${esc(u)}" style="color:#6d6555">${w}</a>`;
 /* the first email: how it all works */
 const hello = (env, S, n) => make({ site: S, subject: n ? `${of(n)} page is saved` : 'Your place is saved', body: `@tea|Pick up where you left off|plan
-Everything you’ve added${n ? ' for ' + n : ''} is kept here, and nobody sees it until you share it. You can close the page now if you need to.
+Everything you’ve added${n ? ' for ' + n : ''} is kept here, and nobody sees it until you share it. You can leave and come back at any time.
 
 # How to get back in
 - Open The Days on any phone or computer, and choose “My account”
@@ -131,36 +131,55 @@ Everything you’ve added${n ? ' for ' + n : ''} is kept here, and nobody sees i
 | Then | We write, design and organize. You read each piece and say yes, or change it.
 | When you like | Bring in your family. Each person gets their own link, and one small job.
 
-# If you only do one thing tonight
-Let us write the first draft of the obituary. It’s free, and you can read it in the morning.
+# A good place to start
+The obituary. It’s free. We write the first draft from what you tell us, and you can change anything you like.
 
-If you get stuck, reply to this email. A person reads it, and answers within a day. If the service is tomorrow, say so in the first line and we’ll answer yours first.`, foot: footer(env) });
+If you have a question, reply to this email. A person reads it, and answers within a day. If the service is tomorrow, say so in the first line and we’ll answer yours first.
+
+# Helpful links
++ What to do in the first days | guide-now
++ How to write an obituary | guide-obit
++ What a funeral costs, and what to ask | guide-cost
++ Resources near you, and helplines | help`, foot: footer(env) });
 const INC = { page: ['Their webpage, with a private link that doesn’t expire', 'Everyone’s photos and stories in one place', 'The memorial card'], day: ['Their webpage, and everyone’s photos and stories', 'The eulogy, written with you', 'The program, the cards and the welcome sign', 'The print folder, with the emails to the print shop', 'The plan for the day, ready to hand to someone'], story: ['Everything in The Day', 'The slideshow, from your family’s photos', 'The memory book, ready to print', 'Photos sized for your frames', 'Letters from us through the first year, and on the days that matter after that'] };
 const bought = (env, S, n, pkg, amt, slug, s) => { const dt = /^\d{4}-\d\d-\d\d$/.test(s.a?.date || '') ? Math.round((new Date(s.a.date) - now()) / DAY) : null, N = n || 'them';
   return make({ site: S, subject: n ? `Everything’s open for ${n}` : 'Everything’s open now', body: `@${pkg == 'story' ? 'book' : 'card'}|Open your plan|plan
-You don’t have to do it all today. Here’s what’s waiting for you, and where to start.
+Here’s what’s included, and a simple order to do it in.
 
 # What you have now
 ${INC[pkg].map(x => '- ' + x).join('\n')}
 
 # Where to start
-${pkg == 'page' ? `- Send ${n ? of(n) : 'their'} link to the family, and ask for one photo each\n- Read the memorial card, and say yes when it’s right` : `- Send ${n ? of(n) : 'their'} link to the family, and ask for one photo each\n- Read the words, and change anything that doesn’t sound like ${N}\n- Get the printing in early. Shops need a day or two\n- Give the plan for the day to someone you trust`}
-${dt != null && dt >= 0 && dt < 4 ? '\nWe can see the day is close. Do the words and the printing first. The rest can wait, and some of it can be left out.\n' : ''}
+${pkg == 'page' ? `- Send ${n ? of(n) : 'their'} link to the family, and ask for one photo each\n- Read the memorial card, and say yes when it’s right` : `- Send ${n ? of(n) : 'their'} link to the family, and ask for one photo each\n- Read the words, and change anything that doesn’t sound like ${N}\n- Get the printing in early. Shops need a day or two\n- Share the plan for the day with whoever’s helping`}
+${dt != null && dt >= 0 && dt < 4 ? '\nSince the day is soon, we’d start with the words and the printing.\n' : ''}
 # For your records
 | Package | ${PKG[pkg][0]}
 | Paid | ${cad(amt)} CAD, once
 ${slug ? `| Their page | ${S.replace(/^https?:\/\//, '')}/${slug}\n` : ''}
-Your receipt comes from Stripe, in its own email. If this isn’t right for you, tell us within 30 days and we’ll give your money back. Reply here if you need anything at all.`, foot: footer(env) }); };
+Your receipt comes from Stripe, in its own email. If this isn’t right for you, tell us within 30 days and we’ll give your money back. If you have a question, reply to this email.
+
+# Helpful links
++ What the funeral home does, and what’s left for you | guide-fhw
++ How a funeral usually goes | guide-day
++ Resources near you, and helplines | help`, foot: footer(env) }); };
 const refunded = (env, S, n, pkg, amt, best) => make({ site: S, subject: 'Your refund is on its way', body: `We’ve refunded ${cad(amt)} CAD for ${PKG[pkg]?.[0] || 'your package'}. It goes back to the card you used. Banks usually take five to ten business days to show it.
 
 ${best ? `You still have ${PKG[best][0]}, and everything in it stays open.` : `The things that came with it are closed now${n ? `, and ${of(n)} page isn’t public any more` : ''}. What you wrote and added is still saved in your account. You can delete it there if you’d like.`}
 
-The obituary is still yours, and it’s still free. If there’s something we could have done better, you can tell us by replying. You don’t have to.`, foot: footer(env) });
+The obituary is still yours, and it’s still free. If you’d like to tell us why it wasn’t right for you, you can reply to this email.
+
+# Still free to use
++ Answers to common questions | guides
++ Resources near you, and helplines | help`, foot: footer(env) });
 const gotIt = (env, S) => make({ site: S, subject: 'We have your message', body: `Thank you for writing to us. A person will read it and answer within a day.
 
 If the service is tomorrow, reply with that in the first line and we’ll answer yours first.
 
-If you’re not okay tonight, please don’t wait for us. Call or text 9-8-8, any hour, anywhere in Canada. If someone’s in danger right now, call 911.`, foot: footer(env) });
+If you need support right now, you can call or text 9-8-8, any hour, anywhere in Canada. If someone’s in danger, call 911.
+
+# You may find it here
++ Answers to common questions | guides
++ Resources near you, and helplines | help`, foot: footer(env) });
 
 /* ---------- what the public may see: only these things, nothing else ---------- */
 const PUB_A = ['name', 'known', 'born', 'died', 'is', 'faith', 'kind', 'saying', 'morning', 'drawer', 'laugh', 'food', 'hands', 'smell', 'taught', 'place', 'proud', 'miss'];
@@ -295,7 +314,7 @@ async function post(env, pm) { // runs each morning and each evening
     // one gentle note, once, if they began and had to stop
     for (const x of await all(env, "SELECT d.id,d.data,u.id uid,u.email FROM days d JOIN users u ON u.id=d.uid WHERE d.pkg='' AND u.stop=0 AND u.email IS NOT NULL AND d.updated<? AND d.updated>? AND NOT EXISTS(SELECT 1 FROM mail m JOIN days e ON e.id=m.day WHERE e.uid=u.id AND m.k='nud') LIMIT 40", now() - 2 * DAY, now() - 5 * DAY)) {
       const s = JSON.parse(x.data), N = known(s); if (!N || (s.a?.date && s.a.date < today) || !(await run(env, "INSERT OR IGNORE INTO mail VALUES(?,'nud',?,1,'','',1)", x.id, today)).meta?.changes) continue; const u = await off(env, x.uid);
-      if (await send(env, { to: x.email, reply: help(env), ...make({ site: S, subject: `${of(N)} page is right where you left it`, body: `@note|Pick up where you left off|plan\nThere’s no rush, and nothing’s been lost.\n\nIf writing feels like too much, let us do the first draft of the obituary. It’s free, and it starts from whatever you’ve already told us. If someone else could take this over for a day, forward them this email and help them sign in.\n\nWe won’t remind you again.`, foot: `${HARD}${stopA(u, 'Stop these letters')} · ${footer(env)}` }), head: unsub(u) })) n++;
+      if (await send(env, { to: x.email, reply: help(env), ...make({ site: S, subject: `${of(N)} page is saved`, body: `@note|Pick up where you left off|plan\nEverything you’ve added is still here, and you can pick it up whenever you like.\n\nThe obituary is free. We write the first draft from what you’ve already told us, and you can change anything.\n\nThis is the only reminder we’ll send.\n\n# Helpful links\n+ Where to start | guide-start\n+ What to leave out of an obituary | guide-obitsafe\n+ Resources near you, and helplines | help`, foot: `${HARD}${stopA(u, 'Stop these letters')} · ${footer(env)}` }), head: unsub(u) })) n++;
     }
   }
   return n;
@@ -376,7 +395,7 @@ async function api(env, r, path) {
     if (P[2] == 'plan' && m == 'POST') {
       if (!on.mail) stop(503, OFF); if (rank(d.pkg) < 2) stop(402, 'The plan for the day comes with The Day.'); if (!u.email) stop(401, 'Save your place with an email first, so they know it’s you.');
       const b = await body(r, 3e4), to = str(b.to, 120), s = JSON.parse(d.data), N = known(s) || 'the', me = to.toLowerCase() == u.email, from = str(s.me, 60) || 'The family'; if (!isMail(to)) stop(400, 'That doesn’t look like a whole email address.'); const T = str(b.text, 24000); if (!T) stop(400, 'The plan’s empty.'); await limit(env, 'pn' + u.id, 12, 1440);
-      if (!await send(env, { to, reply: u.email, ...make({ site: S, subject: `The plan for ${N == 'the' ? 'the' : of(N)} day`, h: me ? undefined : `${from} is trusting you with this`, body: T, foot: me ? footer(env) : `${esc(from)} asked us to send this to you, once. Reply to write to them.<br>${footer(env)}` }) })) stop(502, 'The email didn’t go out. Check the address and try once more.');
+      if (!await send(env, { to, reply: u.email, ...make({ site: S, subject: `The plan for ${N == 'the' ? 'the' : of(N)} day`, h: undefined, body: T, foot: me ? footer(env) : `${esc(from)} asked us to send this to you, once. Reply to write to them.<br>${footer(env)}` }) })) stop(502, 'The email didn’t go out. Check the address and try once more.');
       return J({ ok: 1 });
     }
     if (P[2] == 'pay' && m == 'POST') {
@@ -452,7 +471,7 @@ async function api(env, r, path) {
       else if (b.kind == 'tr') o = { k: ['candle', 'flower', 'note'].includes(b.k) ? b.k : 'candle', n, t: str(b.t, 300), d: str(b.d, 30) };
       else if (b.kind == 'rs') o = { n, c: Math.max(1, Math.min(20, +b.c || 1)) }; else stop(400, 'Something was missing.');
       await run(env, 'INSERT INTO guest VALUES(?,?,?,?,?)', newId(), d.id, b.kind, JSON.stringify(o), now());
-      if (b.kind == 'story' && on.mail) { const k = 'gn:' + d.id; await run(env, 'DELETE FROM hits WHERE k=? AND exp<?', k, now()); if ((await run(env, 'INSERT OR IGNORE INTO hits VALUES(?,1,?)', k, now() + 20 * 36e5)).meta?.changes) { const w = await one(env, 'SELECT id,email FROM users WHERE id=? AND stop=0', d.uid), N = known(JSON.parse(d.data)) || 'them'; if (isMail(w?.email)) { const x = await off(env, w.id); await send(env, { to: w.email, reply: help(env), ...make({ site: S, subject: `Someone’s added to ${N == 'them' ? 'their' : of(N)} page`, body: `@back|See what they sent|memories\n${n} sent ${o.t ? o.src ? 'a photo and a few words' : 'a story' : 'a photo'} for ${N}.\n\nNobody else can see it until you say yes. You can look now, or save it for a night when you’d like the company.\n\nWe’ll only write about this once a day, so there may be more waiting when you get there.`, foot: `${stopA(x, 'Stop these emails')} · ${footer(env)}` }), head: unsub(x) }).catch(() => 0); } } }
+      if (b.kind == 'story' && on.mail) { const k = 'gn:' + d.id; await run(env, 'DELETE FROM hits WHERE k=? AND exp<?', k, now()); if ((await run(env, 'INSERT OR IGNORE INTO hits VALUES(?,1,?)', k, now() + 20 * 36e5)).meta?.changes) { const w = await one(env, 'SELECT id,email FROM users WHERE id=? AND stop=0', d.uid), N = known(JSON.parse(d.data)) || 'them'; if (isMail(w?.email)) { const x = await off(env, w.id); await send(env, { to: w.email, reply: help(env), ...make({ site: S, subject: `Someone’s added to ${N == 'them' ? 'their' : of(N)} page`, body: `@back|See what they sent|memories\n${n} sent ${o.t ? o.src ? 'a photo and a few words' : 'a story' : 'a photo'} for ${N}.\n\nIt won’t show on the page until you approve it.\n\nWe send this once a day at most, so there may be more than one waiting.`, foot: `${stopA(x, 'Stop these emails')} · ${footer(env)}` }), head: unsub(x) }).catch(() => 0); } } }
       return J({ ok: 1 });
     }
     if (P[2] == 'report' && m == 'POST') { const t = str((await body(r, 5e3)).text, 1000); await run(env, 'INSERT INTO msgs VALUES(?,?,?,?,?)', newId(), '', 'report', `${d.slug}: ${t}`, now()); if (help(env)) await send(env, { to: help(env), ...make({ site: S, subject: `A page was reported: ${d.slug}`, body: `${S}/${d.slug}\n\n${t}`, internal: 1 }) }); return J({ ok: 1 }); }
