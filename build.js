@@ -63,4 +63,4 @@ s = s.replace(/(["'(`=])img\//g, '$1/img/');
 { const h = s.replace(/<script[^>]*>[^]*?<\/script>/g, ''), k = h.indexOf('${'); if (k > -1) miss.push(['code showing on the page', h.slice(k - 60, k + 90)]); }
 if (miss.length) { console.error('These lines changed in the prototype, so check them:'); for (const m of miss) console.error(' ', m); process.exitCode = 1; }
 fs.mkdirSync('public', { recursive: true }); fs.writeFileSync('public/index.html', s);
-const js = [...s.matchAll(/<script[^>]*>([^]*?)<\/script>/g)].at(-1)[1]; fs.writeFileSync('/tmp/live.js', js); console.log('built', Math.round(s.length / 1024), 'KB');
+const js = [...s.matchAll(/<script[^>]*>([^]*?)<\/script>/g)].at(-1)[1]; fs.writeFileSync('/tmp/live.js', js); try { new Function(js); } catch (e) { console.error('The page would not run:', e.message); process.exitCode = 1; } console.log('built', Math.round(s.length / 1024), 'KB');

@@ -108,7 +108,10 @@ $('stq').addEventListener('submit', async e => { e.preventDefault(); e.stopImmed
 $('sgf').addEventListener('submit', async e => { e.preventDefault(); e.stopImmediatePropagation(); const v = $('sg-c').value.trim(); if (!/@/.test(v)) return $('sgm').textContent = 'Use your email here. If the family texted you a link, open that instead.'; if (await need('Welcome back', '', v)) { location.hash = mineS() ? 'plan' : 'home'; } }, true);
 nearF = async (c, place) => (await net('/api/near', { b: { c, place } })).L;
 shopF = async place => { if (!await need('Save your place first', 'Then we’ll find shops near you, and keep them here.')) throw 0; return (await net('/api/shops', { b: { place } })).shops; };
-ask = async p => { if (!await need('Save your place first', 'Then we’ll write the first draft, and it’ll be here when you come back.')) throw 0; try { return await net('/api/write', { b: { prompt: String(p) } }); } catch (e) { toast(e.message); throw e; } };
+ask = async (p, o) => { if (!await need('Save your place first', 'Then we’ll write the first draft, and it’ll be here when you come back.')) throw 0; try { return await net('/api/write', { b: { prompt: String(p), k: o?.k || '' } }); } catch (e) { toast(e.message); throw e; } };
+/* some answers come back as a list. Take the part between the first and last bracket, whatever is wrapped around it */
+ask.json = async (p, o) => { const t = (await ask(p, o)).text, i = t.search(/[[{]/), j = Math.max(t.lastIndexOf(']'), t.lastIndexOf('}')); return JSON.parse(t.slice(i, j + 1)); };
+npF = async place => { if (!await need('Save your place first', 'Then we’ll find your newspapers, and keep them here.')) throw 0; return (await net('/api/papers', { b: { place } })).papers; };
 dl = { save: async o => { const b = o.data instanceof Blob ? o.data : new Blob([o.data]), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = o.filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); return {}; } };
 LV.ready = (async () => {
   if (LV.mode == 'guest') return guestOpen(); if (LV.mode == 'fam') { try { await net('/api/me').then(m => { LV.on = m.on; }); } catch { } return famOpen(); }
