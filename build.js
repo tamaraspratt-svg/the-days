@@ -20,11 +20,11 @@ rx(/<p class="note" style="margin-bottom:26px;max-width:none">You’re seeing \$
 rx(/<p class="note">This is what \$\{esc\(p\.n\)\} sees after tapping the link\. <a href="#family">Back to your view<\/a><\/p>/, '${LV.mode=="fam"?"":`$&`}');
 rx(/document\.title=v=='work'/, "document.title=LV.mode=='guest'?S.a.name||'The Days':v=='work'");
 // invitations
+r("$('sgnw').hidden=!S.ex||fj.s!='code'","$('sgnw').hidden=true");
 rx(/invB=p=>\{/, 'invB=p=>{if(!S.ex){if(p.via=="email")return`<button class="b" data-a="ivsend" data-id="${p.id}">Send it now</button>${LV.lk[p.id]?"":`<button class="b q" data-a="ivlk" data-id="${p.id}">Get their link</button>`}`;if(!LV.lk[p.id])return`<button class="b" data-a="ivlk" data-id="${p.id}">Make their link</button>`}');
 r('Accept here: (your private link)', 'Accept here: ${LV.lk[p.id]||"(their own link goes here)"}');
 s = s.replace(/<button[^>]*data-a="fmlk"[^>]*>[^<]*<\/button>/g, ''); 
 r("We’ve made a page for ${first()}. ${S.a.date?", "We’ve made a page for ${first()}. ${S.a.date?");
-rx(/(<[a-z]+ class="[^"]*")((?:[^>]*)>\s*<h3[^>]*>Or send one link to everyone)/, '$1 hidden style="display:none"$2');
 // your place
 r("<h3>${S.ct?'We know where to find you':'Don’t lose this'}</h3>${S.ct?`<p style=\"margin-top:6px\">When The Days is live, your link goes to ${esc(S.ct)}. For now, everything’s saved on this device.</p>`", "<h3>${LV.email?'Your place is saved':'Don’t lose this'}</h3>${LV.email?`<p style=\"margin-top:6px\">Come back from any phone or computer. Choose “My account” and use ${esc(LV.email)}.</p>`");
 r('Where should we send your link, so you can come back from any phone?', 'Give us your email, and you can come back from any phone.'); r('Your email or mobile number<input id="ct-e"', 'Your email<input id="ct-e"');
@@ -46,8 +46,6 @@ r(' It goes live when The Days does.', '');
 r('They’ll send themselves when The Days is live. Until then, you can read them here or copy one into your own email.', 'They send themselves, to your email. You can stop them any time.');
 
 r('The family bulletin, with texts and emails, so you’re not chasing anyone', 'The family bulletin, by email, so you’re not chasing anyone');
-r('There’s no password. We send you a link, and it remembers you.', 'There’s no password. We email you a code.'); r('Your mobile number or email<input id="sg-c"', 'Your email<input id="sg-c" type="email"'); r('Send me my link', 'Send me a code');
-r('<h3 style="font-size:34px;margin:52px 0 6px">Or choose your name</h3><p class="s">On the shared family link, people pick their name the first time. Try it with this family.</p>', '<h3 style="font-size:34px;margin:52px 0 6px">Did the family text you a link?</h3><p class="s">Open that link instead. It’s just for you, and it takes you straight in.</p>'); r('<div class="sgn" id="sgn"></div>', '<div class="sgn" id="sgn" hidden></div>');
 rx(/Paste the link to a Google Drive, Dropbox, Google Photos or iCloud folder, and we’ll bring the photos in for you to approve\.<\/p>/, 'Open the folder on your phone or computer and save the photos. Then choose “Add photos and videos” and pick them all at once.</p><div hidden>'); r('data-a="lnk">Add this folder</button><div id="lnl"></div></div>', 'data-a="lnk">Add this folder</button><div id="lnl"></div></div></div>');
 r('Copied. Your link is added once The Days is live', 'Copied'); r("lk0='(your private link)'", "lk0=S.slug?location.origin+'/'+S.slug:'(their link)'"); r('(your family link)', '${S.slug?location.origin+"/"+S.slug:"(their link)"}', s.split('(your family link)').length - 1);
 r('There isn’t room on this device to keep both in the prototype', 'There isn’t room on this device for both. Sign in first, then try again');
