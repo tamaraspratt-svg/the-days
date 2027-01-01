@@ -39,6 +39,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS mail(day TEXT,k TEXT,at TEXT,pm INTEGER,subject TEXT,body TEXT,sent INTEGER DEFAULT 0,PRIMARY KEY(day,k))',
   'CREATE INDEX IF NOT EXISTS mail_at ON mail(sent,at)',
   'CREATE TABLE IF NOT EXISTS dig(day TEXT,pid TEXT,t TEXT,at INTEGER)',
+  'CREATE TABLE IF NOT EXISTS fol(day TEXT,k TEXT,who TEXT,n INTEGER,at INTEGER,PRIMARY KEY(day,k,who))',
   'CREATE TABLE IF NOT EXISTS msgs(id TEXT PRIMARY KEY,uid TEXT,contact TEXT,body TEXT,created INTEGER)',
   'CREATE TABLE IF NOT EXISTS gifts(id TEXT PRIMARY KEY,code TEXT UNIQUE,pkg TEXT,amount INTEGER,pi TEXT,buyer TEXT,who TEXT,frm TEXT,status TEXT,day TEXT,created INTEGER)',
   'CREATE TABLE IF NOT EXISTS keep(day TEXT PRIMARY KEY,until INTEGER,n INTEGER DEFAULT 0)',
@@ -300,6 +301,25 @@ async function access(env, r, d, u) { // public page, or family only
 
 /* ---------- saving ---------- */
 const refs = (id, text) => [...new Set([...text.matchAll(new RegExp(`/f/${id}/([\\w-]{1,60})`, 'g'))].map(m => m[1]))];
+/* The bulletin belongs to everyone, so nobody's reply can wipe out someone else's. A relative can only ever write as themselves. */
+const upIn = (cur, L, who) => {
+  const out = (Array.isArray(cur) ? cur : []).slice(), day = /^\d{4}-\d\d-\d\d$/, hm = /^\d\d:\d\d$/, fresh = [];
+  for (const u of (Array.isArray(L) ? L : []).filter(isO).slice(0, 60)) {
+    const i = out.findIndex(x => x.id === u.id), o = out[i], s = Array.isArray(u.s) ? u.s : [], an = isO(u.an) ? u.an : {};
+    if (o) {
+      if (who && o.to == 'org' && !who.ok && o.by != who.n) continue;
+      const S0 = Array.isArray(o.s) ? o.s : [], A0 = isO(o.an) ? o.an : {};
+      if (who) out[i] = { ...o, s: s.includes(who.n) && !S0.includes(who.n) ? [...S0, who.n] : S0, an: Object.hasOwn(an, who.n) && [0, 1].includes(+an[who.n]) ? { ...A0, [who.n]: +an[who.n] } : A0 };
+      else out[i] = { ...u, s: [...new Set([...S0, ...s])], an: { ...A0, ...an }, re: (o.re || []).length > (u.re || []).length ? o.re : u.re || [] };
+      continue;
+    }
+    if (!who) { out.push(u); continue; }
+    const t = str(u.t, 500); if (!t || !/^[a-z0-9-]{1,40}$/i.test(String(u.id)) || fresh.length > 9) continue;
+    const n = { id: String(u.id), t, by: who.n, k: ['chat', 'know', 'come', 'yn'].includes(u.k) ? u.k : 'chat', to: 'all', at: str(u.at, 30), ts: now(), q: str(u.q, 40), d: day.test(u.d) ? u.d : '', h: hm.test(u.h) ? u.h : '', w: str(u.w, 80), s: [who.n], re: [], an: {} };
+    fresh.push(n); out.push(n);
+  }
+  return { out, fresh };
+};
 async function save(env, id, change) {
   for (let i = 0; i < 4; i++) {
     const d = await one(env, 'SELECT * FROM days WHERE id=?', id); if (!d) stop(404, 'We couldn’t find that.');
@@ -413,11 +433,50 @@ async function kin(env, d, s) {
   const o = []; for (const x of await all(env, 'SELECT pid,nonce FROM members WHERE day=?', d)) { const p = (s.fam || []).find(y => y.id == x.pid), c = String(p?.c || '').trim(); if (!p || !isMail(c) || p.role == 'con' || p.al == 'off') continue; o.push({ p, to: c, url: `${env.SITE}/j/${await memberTok(env, d, p.id, x.nonce)}` }); } return o;
 }
 const kinFoot = async (env, d, p, s) => `You’re getting this because ${esc(str(s.me, 60) || 'the family')} added you. ${stopA(await offFam(env, d, p.id), 'Stop these emails')}<br>${footer(env)}`;
+/* an important update goes to everyone. A chat message only goes to someone whose name was written with an @ */
+async function tellFam(env, d, s, L, by) {
+  if (rank(d.pkg) < 2) return;
+  const S = env.SITE, N = known(s), own = await one(env, 'SELECT email FROM users WHERE id=?', d.uid), K = await kin(env, d.id, s);
+  for (const u of L) {
+    const at = n => n && u.t.toLowerCase().includes('@' + String(n).toLowerCase()), all1 = u.k != 'chat', T = [u.t.replace(/@/g, ''), [u.d, u.h, u.w].filter(Boolean).join(', ')].filter(Boolean).join('\n\n');
+    if (!all1 && !u.t.includes('@')) continue;
+    try { await limit(env, 'tf' + d.id, 20, 1440); } catch { return; }
+    const mk = (foot, to) => make({ site: S, subject: all1 ? (N ? `An update about ${of(N)} day` : 'An update from the family') : `${by} wrote to you`, h: `From ${by}`, body: T, b: 'Open the family page', to, foot });
+    for (const x of K) { if (x.p.n == by || !(all1 || at(x.p.n))) continue; if (x.p.al == 'day') { await run(env, 'INSERT INTO dig VALUES(?,?,?,?)', d.id, x.p.id, `${by}: ${T}`, now()); continue; } await send(env, { to: x.to, ...mk(await kinFoot(env, d.id, x.p, s), x.url), head: unsub(await offFam(env, d.id, x.p.id)) }); }
+    if (own?.email && (all1 || at(s.me))) await send(env, { to: own.email, ...mk(footer(env), `${S}/#news`) });
+  }
+}
+/* Each morning: one note per person, with the updates they haven't answered and the jobs that are theirs.
+   Updates are followed up twice, then the organizer is told. Jobs get a note when they're given, the day before, and once if they're late. */
+async function follow(env, today) {
+  const S = env.SITE.replace(/\/$/, ''), day1 = new Date(Date.parse(today) + DAY).toISOString().slice(0, 10), wk = new Date(Date.parse(today) - 7 * DAY).toISOString().slice(0, 10), isD = d => /^\d{4}-\d\d-\d\d$/.test(d || ''), L = v => Array.isArray(v) ? v : []; let n = 0;
+  const nd = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  for (const { id } of await all(env, "SELECT id FROM days WHERE pkg IN('day','story') AND updated>? LIMIT 2000", now() - 45 * DAY)) try {
+    const d = await one(env, 'SELECT * FROM days WHERE id=?', id); if (!d || (await term(env, d)).shut) continue;
+    const s = JSON.parse(d.data), N = known(s), me = str(s.me, 60), own = await one(env, 'SELECT email,stop FROM users WHERE id=?', d.uid), K = await kin(env, id, s), F = new Map((await all(env, 'SELECT * FROM fol WHERE day=?', id)).map(f => [f.k + '|' + f.who, f])), lost = [];
+    const mark = (k, who, c) => run(env, 'INSERT INTO fol VALUES(?,?,?,?,?) ON CONFLICT(day,k,who) DO UPDATE SET n=excluded.n,at=excluded.at', id, k, who, c, now());
+    const jobs = who => Object.entries(isO(s.jd) ? s.jd : {}).filter(([j, v]) => isO(v) && s.who?.[j] == who && !s.done?.[j]).slice(0, 40).flatMap(([j, v]) => {
+      const f = F.get('j' + j + '|' + who)?.n || 0, dt = isD(v.d) ? v.d : '', k = dt && dt < today ? (dt >= wk ? 3 : 9) : dt && dt <= day1 ? 2 : 1;
+      if (k == 9 || f >= k || (k == 1 && s.prog?.[j])) return []; return [{ j, k, t: str(v.n, 120), dt }]; });
+    for (const x of [...K.map(x => ({ ...x, n: x.p.n })), ...(own?.email && !own.stop && me ? [{ n: me, to: own.email, url: S + '/#news', own: 1 }] : [])]) {
+      const ups = x.own ? [] : L(s.up).filter(u => isO(u) && u.k != 'chat' && u.by != x.n && (u.to != 'org' || x.p.role == 'org') && +u.ts > 0 && now() - u.ts > 20 * 36e5 && now() - u.ts < 7 * DAY && !(isD(u.d) && u.d < today) && (['come', 'yn'].includes(u.k) ? u.an?.[x.n] == null : !L(u.s).includes(x.n))), ask = [];
+      for (const u of ups) { const f = F.get('u' + u.id + '|' + x.n); if (f && now() - f.at < 20 * 36e5) continue; if (!f || f.n < 2) ask.push([u, (f?.n || 0) + 1]); else if (f.n == 2) { lost.push([x.n, u]); await mark('u' + u.id, x.n, 3); } }
+      const J = jobs(x.n); if (!ask.length && !J.length) continue;
+      const ln = v => str(v, 220).replace(/[@\n|]/g, ' ').trim(), body = [
+        ask.length && `# From the family\n${ask.map(([u]) => `- ${ln(u.by)}: ${ln(u.t)}${isD(u.d) ? ` (${nd(u.d)})` : ''}`).join('\n')}\n\n${ask.some(([u]) => ['come', 'yn'].includes(u.k)) ? 'Open the family page and tap your answer.' : 'Open the family page and tap “Got it,” so the family knows you’ve seen it.'}`,
+        J.length && `# Your jobs\n${J.map(q => `- ${ln(q.t)}${q.dt ? q.k == 3 ? `. It was due ${nd(q.dt)}` : q.dt == today ? '. It’s due today' : q.dt == day1 ? '. It’s due tomorrow' : `. It’s due ${nd(q.dt)}` : ''}`).join('\n')}\n\nWhen it’s finished, tap “It’s done.” If you can’t get to it, say so in the chat and someone else can take it.`].filter(Boolean).join('\n\n');
+      if (await send(env, { to: x.to, ...make({ site: S, subject: ask.length ? 'An update you may have missed' : `Your part in ${N ? of(N) + ' day' : 'the day'}`, h: `For ${ln(x.n)}`, body, b: 'Open the family page', to: x.url, foot: x.own ? footer(env) : await kinFoot(env, id, x.p, s) }), ...(x.own ? {} : { head: unsub(await offFam(env, id, x.p.id)) }) })) { n++; for (const [u, c] of ask) await mark('u' + u.id, x.n, c); for (const q of J) await mark('j' + q.j, x.n, q.k); }
+    }
+    if (lost.length && own?.email && !own.stop && await send(env, { to: own.email, ...make({ site: S, subject: 'We haven’t heard back from everyone', h: 'A few people may need a call', body: `We’ve written to them twice, and they haven’t answered yet.\n\n${lost.slice(0, 20).map(([w, u]) => `- ${str(w, 60).replace(/[@\n|]/g, ' ')}, about: ${str(u.t, 140).replace(/[@\n|]/g, ' ')}`).join('\n')}\n\nA quick call is often easiest. We won’t write to them about this again.`, b: 'Open the family page', to: S + '/#news', foot: footer(env) }) })) n++;
+  } catch (e) { console.log('follow', id, e.message); }
+  return n;
+}
 async function post(env, pm) { // runs each morning and each evening
   await init(env); await run(env, 'DELETE FROM hits WHERE exp<?', now()); await run(env, 'DELETE FROM codes WHERE exp<?', now()); await run(env, 'DELETE FROM sessions WHERE exp<?', now());
   if (!env.SITE || !env.RESEND_KEY) return 0;
   const S = env.SITE.replace(/\/$/, ''), today = new Date(now() - 7 * 36e5).toISOString().slice(0, 10), late = new Date(now() - 7 * 36e5 - 2 * DAY).toISOString().slice(0, 10); let n = 0;
   await run(env, 'UPDATE mail SET sent=2 WHERE sent=0 AND at<?', late);
+  if (!pm) n += await follow(env, today);
   for (const m of await all(env, "SELECT m.*,u.email,u.stop,u.id AS owner,d.pkg,d.data FROM mail m JOIN days d ON d.id=m.day JOIN users u ON u.id=d.uid WHERE m.sent=0 AND m.at<=? AND m.pm=? AND u.email IS NOT NULL AND d.pkg!='' ORDER BY m.at LIMIT 120", today, pm)) {
     const y = /^(by|an|d\d)(\d\d)$/.exec(m.k), T = await term(env, { id: m.day, pkg: m.pkg }), again = () => run(env, 'INSERT OR IGNORE INTO mail VALUES(?,?,?,?,?,?,0)', m.day, y[1] + String((+y[2] + 1) % 100).padStart(2, '0'), `${+m.at.slice(0, 4) + 1}${m.at.slice(4)}`, 0, m.subject, m.body);
     if (y && T.shut) { await run(env, 'UPDATE mail SET sent=2 WHERE day=? AND k=?', m.day, m.k); await again(); continue; } // quiet while it's closed, and back if they open it again
@@ -490,11 +549,11 @@ async function api(env, r, path) {
     if (!P[2] && m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J(out(d)) : J({ ...out(d), data: JSON.parse(d.data) });
     if (!P[2] && m == 'DELETE') {
       for (const f of await all(env, 'SELECT id FROM files WHERE day=?', d.id)) await env.FILES.delete(`${d.id}/${f.id}`);
-      await env.DB.batch(['files', 'guest', 'members', 'mail', 'dig', 'keep'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE day=?`).bind(d.id)).concat(env.DB.prepare('DELETE FROM days WHERE id=?').bind(d.id))); return J({ ok: 1 });
+      await env.DB.batch(['files', 'guest', 'members', 'mail', 'dig', 'fol', 'keep'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE day=?`).bind(d.id)).concat(env.DB.prepare('DELETE FROM days WHERE id=?').bind(d.id))); return J({ ok: 1 });
     }
     if (P[2] == 'sync' && m == 'POST') {
       const b = await body(r), p = isO(b.p) ? b.p : {}; for (const k of ['s', 'o', 'a']) if (p[k]) delete p[k].pkg;
-      const [q, cut] = T.shut ? still(p) : [p, 0], w = await save(env, d.id, s => apply(q, s)); if (b.mail) await setMail(env, d.id, b.mail);
+      const [q, cut] = T.shut ? still(p) : [p, 0], uq = isO(q.a?.up) ? q.a.up : null; let said = []; const w = await save(env, d.id, s => { if (!uq) return apply(q, s); const { up, ...a } = q.a, t = apply({ ...q, a }, s), rm = new Set(Array.isArray(uq.rm) ? uq.rm : []); const had = new Set((s.up || []).map(x => x.id)); t.up = upIn(s.up, uq.up).out.filter(x => !rm.has(x.id)); said = t.up.filter(x => !had.has(x.id) && x.k == 'chat' && typeof x.t == 'string').slice(0, 10); return t; }); if (said.length) await tellFam(env, d, w.data, said, str(w.data.me, 60) || 'The organizer'); if (b.mail) await setMail(env, d.id, b.mail);
       return J({ ...out(w), ...(cut ? { cut: SHUT } : {}), ...(cut || w.prev != b.ver ? { data: w.data } : {}) });
     }
     if (P[2] == 'files' && P[3] && m == 'PUT') { if (T.shut) stop(402, SHUT); await limit(env, 'up' + u.id, 900, 60); return J({ src: await upload(env, r, d.id, P[3]) }); }
@@ -512,7 +571,7 @@ async function api(env, r, path) {
     }
     if (P[2] == 'bulletin' && m == 'POST') {
       if (!on.mail) stop(503, OFF); if (rank(d.pkg) < 2) stop(402, 'The bulletin comes with The Day.'); const b = await body(r, 5e3), s = JSON.parse(d.data), T = str(b.text, 900); if (!T) stop(400, 'Add a few words first.'); await limit(env, 'bl' + d.id, 12, 1440); let n = 0;
-      const N = known(s); for (const x of await kin(env, d.id, s)) { if (b.to == 'org' && x.p.role != 'apr') continue; if (x.p.al == 'day') { await run(env, 'INSERT INTO dig VALUES(?,?,?,?)', d.id, x.p.id, T, now()); n++; continue; } if (await send(env, { to: x.to, reply: u.email || undefined, ...make({ site: S, subject: N ? `An update about ${of(N)} day` : 'An update from the family', h: str(s.me, 60) ? `From ${str(s.me, 60)}` : 'From the family', body: T, b: 'Open the family page', to: x.url, foot: await kinFoot(env, d.id, x.p, s) }), head: unsub(await offFam(env, d.id, x.p.id)) })) n++; }
+      const N = known(s); for (const x of await kin(env, d.id, s)) { if (b.to == 'org' && x.p.role != 'org') continue; if (x.p.al == 'day') { await run(env, 'INSERT INTO dig VALUES(?,?,?,?)', d.id, x.p.id, T, now()); n++; continue; } if (await send(env, { to: x.to, reply: u.email || undefined, ...make({ site: S, subject: N ? `An update about ${of(N)} day` : 'An update from the family', h: str(s.me, 60) ? `From ${str(s.me, 60)}` : 'From the family', body: T, b: 'Open the family page', to: x.url, foot: await kinFoot(env, d.id, x.p, s) }), head: unsub(await offFam(env, d.id, x.p.id)) })) n++; }
       return J({ sent: n });
     }
     /* the plan for the day, sent to whoever is taking it */
@@ -632,14 +691,15 @@ async function api(env, r, path) {
   if (P[0] == 'j' && P[1]) {
     const x = await member(env, P[1]); if (!x) stop(404, 'This link isn’t working. Ask whoever sent it for a new one.');
     const d = await one(env, 'SELECT * FROM days WHERE id=?', x.day), s = d && JSON.parse(d.data), p = s?.fam?.find(y => y.id == x.pid); if (!p) stop(404, 'This link isn’t working. Ask whoever sent it for a new one.');
-    const h = { 'set-cookie': cookie('tj', P[1], 180) }, only = p.role == 'con', view = (s, d) => { if (only) return { ...publicView({ id: d.id, data: JSON.stringify(s) }, []), fam: [{ ...p }], me: s.me, wait: [] }; const o = { ...s, fam: s.fam.map(y => y.id == p.id ? y : { ...y, c: '' }), cid: d.id }; for (const k of PRIVATE) delete o[k]; return o; };
+    const h = { 'set-cookie': cookie('tj', P[1], 180) }, only = p.role == 'con', view = (s, d) => { if (only) return { ...publicView({ id: d.id, data: JSON.stringify(s) }, []), fam: [{ ...p }], me: s.me, wait: [] }; const o = { ...s, fam: s.fam.map(y => y.id == p.id ? y : { ...y, c: '' }), cid: d.id }; for (const k of PRIVATE) delete o[k]; if (p.role != 'org') o.up = (o.up || []).filter(u => u.to != 'org' || u.by == p.n); return o; };
     if (m == 'GET') return +new URL(r.url).searchParams.get('since') == d.ver ? J({ ver: d.ver }, 200, h) : J({ ver: d.ver, shut: (await term(env, d)).shut, pid: p.id, slug: d.live ? d.slug : '', data: view(s, d) }, 200, h);
     if (P[2] == 'files' && m == 'PUT') { if ((await term(env, d)).shut) stop(402, 'Adding is closed right now. You can still visit the page and light a candle.'); await limit(env, 'um' + x.pid, 300, 60); return J({ src: await upload(env, r, d.id, 'm-' + newId()) }); }
     if (P[2] == 'sync' && m == 'POST') {
-      const b = await body(r), q = isO(b.p) ? b.p : {}, self = q.a?.fam?.up?.find?.(y => y?.id == p.id), ok = only ? { a: q.a?.wait ? { wait: { up: (q.a.wait.up || []).slice(0, 30) } } : undefined } : q;
+      const b = await body(r), q = isO(b.p) ? b.p : {}, self = q.a?.fam?.up?.find?.(y => y?.id == p.id), bq = only ? null : q.a?.up, ok = only ? { a: q.a?.wait ? { wait: { up: (q.a.wait.up || []).slice(0, 30) } } : undefined } : q;
       for (const k of OWNER_ONLY) { for (const z of ['s', 'o', 'a']) if (ok[z]) delete ok[z][k]; if (ok.d) ok.d = ok.d.filter(y => y != k); }
-      const [okq, cut] = (await term(env, d)).shut ? still(ok) : [ok, 0], w = await save(env, d.id, s0 => { const t = apply(okq, s0), y = t.fam?.find(z => z.id == p.id); if (y && (b.joined || self)) t.fam = t.fam.map(z => z.id == p.id ? { ...z, ...(b.joined ? { st: 'yes' } : {}), ...(self && ['email', 'day', 'off'].includes(self.al) ? { al: self.al } : {}) } : z); return t; });
-      return J({ ver: w.ver, ...(cut ? { cut: 'Adding is closed right now. You can still visit the page and light a candle.' } : {}), ...(cut || w.prev != b.ver ? { data: view(w.data, d) } : {}) });
+      if (Array.isArray(bq?.up)) await limit(env, 'bm' + x.pid, 400, 60); let fresh = []; const [okq, cut] = (await term(env, d)).shut ? still(ok) : [ok, 0], w = await save(env, d.id, s0 => { const t = apply(okq, s0); if (isO(bq)) { const z = upIn(s0.up, bq.up, { n: p.n, ok: p.role == 'org' }), rm = new Set(Array.isArray(bq.rm) ? bq.rm : []); fresh = z.fresh; t.up = z.out.filter(u => !(rm.has(u.id) && u.by == p.n)); } const y = t.fam?.find(z => z.id == p.id); if (y && (b.joined || self)) t.fam = t.fam.map(z => z.id == p.id ? { ...z, ...(b.joined ? { st: 'yes' } : {}), ...(self && ['email', 'day', 'off'].includes(self.al) ? { al: self.al } : {}) } : z); return t; });
+      if (fresh.length) await tellFam(env, d, w.data, fresh, p.n);
+      return J({ ver: w.ver, ...(cut ? { cut: 'Adding is closed right now. You can still visit the page and light a candle.' } : {}), ...(cut || isO(bq) || w.prev != b.ver ? { data: view(w.data, d) } : {}) });
     }
   }
   stop(404, 'We couldn’t find that.');

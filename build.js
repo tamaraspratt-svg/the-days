@@ -45,8 +45,6 @@ r('The private link is added when The Days goes live.', '${S.slug?`Their page is
 r(' It goes live when The Days does.', '');
 r('They’ll send themselves when The Days is live. Until then, you can read them here or copy one into your own email.', 'They send themselves, to your email. You can stop them any time.');
 
-r('This is a preview. Texts and emails start sending once The Days is live. For now, copy a notice into the family chat.', 'Texts aren’t part of this yet. If someone doesn’t use email, copy the notice into a text.');
-r('Everyone chooses a text, an email or both. They can answer right from there, and it shows up here.', 'Everyone you’ve sent a link by email gets it in their inbox. They answer on the family page, and it shows up here.');
 r('The family bulletin, with texts and emails, so you’re not chasing anyone', 'The family bulletin, by email, so you’re not chasing anyone');
 r('There’s no password. We send you a link, and it remembers you.', 'There’s no password. We email you a code.'); r('Your mobile number or email<input id="sg-c"', 'Your email<input id="sg-c" type="email"'); r('Send me my link', 'Send me a code');
 r('<h3 style="font-size:34px;margin:52px 0 6px">Or choose your name</h3><p class="s">On the shared family link, people pick their name the first time. Try it with this family.</p>', '<h3 style="font-size:34px;margin:52px 0 6px">Did the family text you a link?</h3><p class="s">Open that link instead. It’s just for you, and it takes you straight in.</p>'); r('<div class="sgn" id="sgn"></div>', '<div class="sgn" id="sgn" hidden></div>');
